@@ -3,6 +3,7 @@ import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+es
 import { collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { own } from "./data.js";
 import { mountManual } from "./manual.js";
+import { t, locale, aiLanguage } from "./i18n.js";
 
 const MODEL = "claude-opus-5-5";
 const KEY_STORE = "kaizen.anthropicKey";
@@ -26,69 +27,70 @@ export function renderNewAnalysis(ctx) {
   const requests = Math.ceil(frames / FRAMES_PER_REQUEST);
   const estUsd = frames ? ((frames * EST_TOKENS_PER_FRAME + requests * 900) * 4 + requests * 2500 * 20) / 1e6 : 0;
 
+  const every = stepSec.toFixed(2).replace(".", ",");
   view.innerHTML = `
     <div class="page-head">
-      <div><h1>Новый разбор</h1><p>${job.mode === "manual"
-        ? `Загрузите видео — приложение покажет каждый ${job.step}-й кадр, а вы отметите, что на нём происходит. Бесплатно.`
-        : `Загрузите видео — Claude опишет каждый ${job.step}-й кадр и найдёт потери. Платно, нужен API-ключ.`}</p></div>
+      <div><h1>${t("Новый разбор")}</h1><p>${job.mode === "manual"
+        ? t("Загрузите видео — приложение покажет каждый {n}-й кадр, а вы отметите, что на нём происходит. Бесплатно.", { n: job.step })
+        : t("Загрузите видео — Claude опишет каждый {n}-й кадр и найдёт потери. Платно, нужен API-ключ.", { n: job.step })}</p></div>
       <div class="seg" role="tablist">
-        <button data-mode="manual" class="${job.mode === "manual" ? "on" : ""}" ${job.running ? "disabled" : ""}>Вручную · бесплатно</button>
-        <button data-mode="ai" class="${job.mode === "ai" ? "on" : ""}" ${job.running ? "disabled" : ""}>Claude · платно</button>
+        <button data-mode="manual" class="${job.mode === "manual" ? "on" : ""}" ${job.running ? "disabled" : ""}>${t("Вручную · бесплатно")}</button>
+        <button data-mode="ai" class="${job.mode === "ai" ? "on" : ""}" ${job.running ? "disabled" : ""}>${t("Claude · платно")}</button>
       </div>
     </div>
 
     <div class="grid takt-grid">
       <div>
         <div class="box">
-          <h3>1. Видео</h3>
+          <h3>1. ${t("Видео")}</h3>
           <label class="drop" id="drop">
             <input type="file" id="videoFile" accept="video/*" hidden>
-            <span>${job.file ? `<b>${esc(job.file.name)}</b><br><span class="sub">${mmss(job.duration)} · ${(job.file.size / 1048576).toFixed(1)} МБ</span>` : "Нажмите, чтобы выбрать видео<br><span class='sub'>или перетащите файл сюда</span>"}</span>
+            <span>${job.file ? `<b>${esc(job.file.name)}</b><br><span class="sub">${mmss(job.duration)} · ${(job.file.size / 1048576).toFixed(1)} ${t("МБ")}</span>` : `${t("Нажмите, чтобы выбрать видео")}<br><span class='sub'>${t("или перетащите файл сюда")}</span>`}</span>
           </label>
           <video id="vid" ${job.url ? `src="${job.url}"` : ""} muted playsinline preload="auto" class="vid" ${job.url && job.mode !== "manual" ? "" : "hidden"}></video>
           <div class="field-row" style="margin-top:12px">
-            <label class="field"><span>Кадров в секунду в видео</span>
-              <input id="fps" type="number" min="1" max="240" step="1" value="${job.fps}"><small id="fpsHint">определяется автоматически</small></label>
-            <label class="field"><span>Брать каждый N-й кадр</span>
+            <label class="field"><span>${t("Кадров в секунду в видео")}</span>
+              <input id="fps" type="number" min="1" max="240" step="1" value="${job.fps}"><small id="fpsHint">${t("определяется автоматически")}</small></label>
+            <label class="field"><span>${t("Брать каждый N-й кадр")}</span>
               <input id="step" type="number" min="1" max="300" step="1" value="${job.step}"></label>
           </div>
-          <div class="sub">${!frames ? "Выберите видео, чтобы увидеть количество кадров."
-            : job.mode === "manual" ? `Для разметки: <b>${frames}</b> кадров (1 кадр каждые ${stepSec.toFixed(2).replace(".", ",")} с). Если кадров слишком много — увеличьте шаг.`
-            : `Будет разобрано <b>${frames}</b> кадров (1 кадр каждые ${stepSec.toFixed(2).replace(".", ",")} с), ${requests} запросов к Claude. Примерная стоимость: <b>≈ $${estUsd.toFixed(2)}</b>.`}</div>
+          <div class="sub">${!frames ? t("Выберите видео, чтобы увидеть количество кадров.")
+            : job.mode === "manual" ? t("Для разметки: <b>{n}</b> кадров (1 кадр каждые {s} с). Если кадров слишком много — увеличьте шаг.", { n: frames, s: every })
+            : t("Будет разобрано <b>{n}</b> кадров (1 кадр каждые {s} с), запросов к Claude: {r}. Примерная стоимость: <b>≈ ${u}</b>.", { n: frames, s: every, r: requests, u: estUsd.toFixed(2) })}</div>
         </div>
 
         ${job.mode === "manual" ? `
         <div class="box" style="margin-top:16px">
-          <h3>Как размечать</h3>
+          <h3>${t("Как размечать")}</h3>
           <ol class="howto">
-            <li>Впишите, что делает сотрудник, и выберите <b>Полезная работа</b> или <b>Потери</b>.</li>
-            <li>Жмите <b>Пробел</b> на каждом кадре, пока это действие продолжается (<b>Shift+Пробел</b> — сразу 1 секунда).</li>
-            <li>Действие сменилось — впишите новое или нажмите на подсказку с прошлым действием.</li>
-            <li>Нажмите «Готово → итоги», при желании добавьте проблемы и сохраните.</li>
+            <li>${t("Впишите, что делает сотрудник, и выберите <b>Полезная работа</b> или <b>Потери</b>.")}</li>
+            <li>${t("Жмите <b>Пробел</b> на каждом кадре, пока это действие продолжается (<b>Shift+Пробел</b> — сразу 1 секунда).")}</li>
+            <li>${t("Действие сменилось — впишите новое или нажмите на подсказку с прошлым действием.")}</li>
+            <li>${t("Нажмите «Готово → итоги», при желании добавьте проблемы и сохраните.")}</li>
           </ol>
-          <p class="sub">Разметка сохраняется в браузере сама — можно закрыть страницу и продолжить позже с тем же видео.</p>
+          <p class="sub">${t("Разметка сохраняется в браузере сама — можно закрыть страницу и продолжить позже с тем же видео.")}</p>
         </div>` : `
         <div class="box" style="margin-top:16px">
-          <h3>2. Ключ Claude API</h3>
-          ${key ? `<div class="sub">Ключ сохранён на этом компьютере (…${esc(key.slice(-4))}). <button class="pill-btn danger" id="forgetKey">Удалить ключ</button></div>`
-            : `<label class="field"><span>API-ключ Anthropic</span>
-                <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…"><small>Хранится только в этом браузере и отправляется только в Anthropic. Получить: console.anthropic.com → API Keys.</small></label>
-               <button class="btn-outline" id="saveKey">Сохранить ключ</button>`}
+          <h3>2. ${t("Ключ Claude API")}</h3>
+          ${key ? `<div class="sub">${t("Ключ сохранён на этом компьютере (…{k}).", { k: esc(key.slice(-4)) })} <button class="pill-btn danger" id="forgetKey">${t("Удалить ключ")}</button></div>`
+            : `<label class="field"><span>${t("API-ключ Anthropic")}</span>
+                <input id="apiKey" type="password" autocomplete="off" placeholder="sk-ant-…"><small>${t("Хранится только в этом браузере и отправляется только в Anthropic. Получить: console.anthropic.com → API Keys.")}</small></label>
+               <button class="btn-outline" id="saveKey">${t("Сохранить ключ")}</button>`}
         </div>
 
         <div style="margin-top:16px;display:flex;gap:10px;flex-wrap:wrap">
-          <button class="btn-primary" id="startBtn" ${job.running || !job.file || !key ? "disabled" : ""}>▶ Начать разбор</button>
-          ${job.running ? `<button class="btn-outline" id="cancelBtn">Остановить</button>` : ""}
+          <button class="btn-primary" id="startBtn" ${job.running || !job.file || !key ? "disabled" : ""}>▶ ${t("Начать разбор")}</button>
+          ${job.running ? `<button class="btn-outline" id="cancelBtn">${t("Остановить")}</button>` : ""}
         </div>`}
       </div>
 
       ${job.mode === "manual" ? `
-      <div id="manualBox">${job.file && job.duration ? "" : `<div class="box empty">Выберите видео слева — здесь появятся кадры для разметки.</div>`}</div>` : `
+      <div id="manualBox">${job.file && job.duration ? "" : `<div class="box empty">${t("Выберите видео слева — здесь появятся кадры для разметки.")}</div>`}</div>` : `
       <div>
         <div class="box">
-          <h3>Ход разбора</h3>
+          <h3>${t("Ход разбора")}</h3>
           <div class="progress"><div class="progress-bar" id="pbar" style="width:0%"></div></div>
-          <div class="sub" id="pstatus">${job.running ? "Идёт разбор…" : job.result ? "Готово." : "Ожидание."}</div>
+          <div class="sub" id="pstatus">${job.running ? t("Идёт разбор…") : job.result ? t("Готово.") : t("Ожидание.")}</div>
           <div class="frame-strip" id="strip"></div>
           <pre class="log" id="log">${esc(job.log)}</pre>
         </div>
@@ -111,7 +113,7 @@ export function renderNewAnalysis(ctx) {
       if (fps) job.fps = fps;
       renderNewAnalysis(ctx);
       const hint = view.querySelector("#fpsHint");
-      if (hint) hint.textContent = fps ? `определено: ≈${fps} к/с` : "не удалось определить — проверьте";
+      if (hint) hint.textContent = fps ? t("определено: ≈{n} к/с", { n: fps }) : t("не удалось определить — проверьте");
     };
   };
   fileInput.onchange = () => pickFile(fileInput.files[0]);
@@ -134,7 +136,7 @@ export function renderNewAnalysis(ctx) {
   const startBtn = view.querySelector("#startBtn");
   if (startBtn) startBtn.onclick = () => runAnalysis(ctx);
   const cancelBtn = view.querySelector("#cancelBtn");
-  if (cancelBtn) cancelBtn.onclick = () => { job.cancel = true; cancelBtn.disabled = true; cancelBtn.textContent = "Останавливаю…"; };
+  if (cancelBtn) cancelBtn.onclick = () => { job.cancel = true; cancelBtn.disabled = true; cancelBtn.textContent = t("Останавливаю…"); };
 
   if (job.mode === "ai" && job.result) renderResult(ctx);
   if (job.mode === "manual" && job.file && job.duration) {
@@ -173,7 +175,7 @@ function seek(vid, t) {
   return new Promise((resolve, reject) => {
     const on = () => { vid.removeEventListener("seeked", on); resolve(); };
     vid.addEventListener("seeked", on);
-    vid.onerror = () => reject(new Error("Не удалось прочитать кадр видео"));
+    vid.onerror = () => reject(new Error(t("Не удалось прочитать кадр видео")));
     vid.currentTime = Math.min(t, Math.max(0, vid.duration - 0.001));
   });
 }
@@ -188,11 +190,11 @@ async function grabFrame(vid, canvas) {
 const FRAME_SYSTEM = `Ты — инженер по бережливому производству (lean, кайдзен). Тебе дают кадры видео с рабочего места (кухня, цех) в порядке времени. Для каждого кадра опиши, что делает сотрудник, и классифицируй действие.
 
 Правила:
-- d — короткое описание действия по-русски, 3–8 слов, в настоящем времени, от третьего лица («Нарезает морковь ножом»).
+- d — короткое описание действия на языке: ${aiLanguage}, 3–8 слов, в настоящем времени, от третьего лица («Нарезает морковь ножом»).
 - Если на соседних кадрах продолжается то же действие, пиши одинаковую формулировку, чтобы кадры потом объединились.
 - t = "value", если действие прямо меняет продукт и за него готов платить клиент: резка, смешивание, налив ингредиента, жарка, формовка, упаковка.
 - t = "waste" для всего остального: ходьба, поиск, перенос, ожидание, проверка весов или рецептуры, лишние движения, перекладывание, уборка, разговоры.
-- Если человека не видно или ничего не происходит — d = "Сотрудника нет в кадре" или «Ожидает», t = "waste".
+- Если человека не видно или ничего не происходит — d = «Сотрудника нет в кадре» или «Ожидает» (на языке: ${aiLanguage}), t = "waste".
 - Верни ровно один элемент на каждый кадр, с тем же номером i, что указан перед кадром.`;
 
 const FRAME_SCHEMA = {
@@ -259,8 +261,8 @@ async function askJson(client, params) {
     fallbacks: "default",
     ...params,
   });
-  if (res.stop_reason === "refusal") throw new Error("Claude отказался обрабатывать этот фрагмент" + (res.stop_details?.explanation ? `: ${res.stop_details.explanation}` : ""));
-  if (res.stop_reason === "max_tokens") throw new Error("Ответ Claude оборвался (слишком длинный)");
+  if (res.stop_reason === "refusal") throw new Error(t("Claude отказался обрабатывать этот фрагмент") + (res.stop_details?.explanation ? `: ${res.stop_details.explanation}` : ""));
+  if (res.stop_reason === "max_tokens") throw new Error(t("Ответ Claude оборвался (слишком длинный)"));
   const text = res.content.filter((b) => b.type === "text").map((b) => b.text).join("");
   return { data: JSON.parse(text), usage: res.usage };
 }
@@ -289,7 +291,7 @@ async function runAnalysis(ctx) {
 
   try {
     // 1. Кадры: вырезаем последовательно (видео одно), отправляем пачками параллельно
-    log(`Кадров: ${total}, шаг ${job.step} кадров (${stepSec.toFixed(3)} с), запросов: ${chunks.length}`);
+    log(t("Кадров: {n}, шаг {s} кадров ({sec} с), запросов: {r}", { n: total, s: job.step, sec: stepSec.toFixed(3), r: chunks.length }));
     let doneFrames = 0, nextChunk = 0, prevDesc = "";
     const inFlight = new Set();
     const send = async (chunk, images) => {
@@ -309,19 +311,19 @@ async function runAnalysis(ctx) {
       const byI = new Map(data.frames.map((x) => [x.i, x]));
       for (const f of chunk) {
         const x = byI.get(f.i);
-        actions[f.i] = { s: f.t, d: (x?.d || "Не распознано").slice(0, 140), t: x?.t === "value" ? "value" : "waste" };
+        actions[f.i] = { s: f.t, d: (x?.d || t("Не распознано")).slice(0, 140), t: x?.t === "value" ? "value" : "waste" };
       }
       doneFrames += chunk.length;
       pbar().style.width = `${Math.round((doneFrames / total) * 90)}%`;
-      pstatus().textContent = `Разобрано кадров: ${doneFrames} из ${total} · видео до ${mmss(chunk[chunk.length - 1].t)}`;
+      pstatus().textContent = t("Разобрано кадров: {a} из {n} · видео до {v}", { a: doneFrames, n: total, v: mmss(chunk[chunk.length - 1].t) });
     };
 
     while (nextChunk < chunks.length) {
-      if (job.cancel) throw new Error("Разбор остановлен");
+      if (job.cancel) throw new Error(t("Разбор остановлен"));
       const chunk = chunks[nextChunk++];
       const images = [];
       for (const f of chunk) {
-        if (job.cancel) throw new Error("Разбор остановлен");
+        if (job.cancel) throw new Error(t("Разбор остановлен"));
         await seek(vid, f.t);
         images.push(await grabFrame(vid, canvas));
       }
@@ -335,10 +337,10 @@ async function runAnalysis(ctx) {
       for (let k = actions.length - 1; k >= 0; k--) if (actions[k]) { prevDesc = actions[k].d; break; }
     }
     await Promise.all(inFlight);
-    log(`Кадры описаны. Токенов: вход ${usage.input}, выход ${usage.output}`);
+    log(t("Кадры описаны. Токенов: вход {i}, выход {o}", { i: usage.input, o: usage.output }));
 
     // 2. Проблемы: отдаём Claude сжатый хронометраж
-    pstatus().textContent = "Ищу проблемы и предложения по улучшению…";
+    pstatus().textContent = t("Ищу проблемы и предложения по улучшению…");
     const segs = [];
     for (const a of actions) {
       const last = segs[segs.length - 1];
@@ -347,7 +349,7 @@ async function runAnalysis(ctx) {
     }
     const timeline = segs.map((s) => `${s.start.toFixed(1)}–${s.end.toFixed(1)} с [${s.t === "value" ? "ценность" : "потери"}] ${s.d}`).join("\n");
     const { data: pr, usage: u2 } = await askJson(client, {
-      system: `Ты — эксперт по бережливому производству. По хронометражу операции найди главные потери и предложи улучшения (кайдзен). Пиши по-русски, конкретно, с цифрами из хронометража.
+      system: `Ты — эксперт по бережливому производству. По хронометражу операции найди главные потери и предложи улучшения (кайдзен). Пиши на языке: ${aiLanguage}, конкретно, с цифрами из хронометража.
 Для каждой проблемы: title — суть проблемы одной фразой; category — вид потерь (motion — лишние движения, transport — транспортировка/переноска, inventory — запасы/хранение/поиск материалов, waiting — ожидание, defects — брак/переделка, overprocessing — лишняя обработка/проверки, overproduction — перепроизводство, skills — неиспользованные навыки, other — другое); note — 1–2 предложения: что происходит, сколько секунд теряется и что предлагается изменить; ranges — интервалы в целых секундах; seconds — сколько секунд теряется. Не больше 10 проблем, самые крупные первыми. Интервалы разных проблем по возможности не пересекаются.`,
       output_config: { effort: "high", format: { type: "json_schema", schema: PROBLEM_SCHEMA } },
       messages: [{ role: "user", content: `Длительность видео: ${job.duration.toFixed(1)} с. Хронометраж:\n${timeline}` }],
@@ -362,11 +364,11 @@ async function runAnalysis(ctx) {
       ranges: (p.ranges || []).slice(0, 20).map((r) => ({ start: Math.max(0, Math.round(r.start)), end: Math.max(0, Math.round(r.end)) })),
     }));
     pbar().style.width = "100%";
-    log(`Найдено проблем: ${items.length}. Всего токенов: вход ${usage.input}, выход ${usage.output} (≈ $${((usage.input * 4 + usage.output * 20) / 1e6).toFixed(2)})`);
+    log(t("Найдено проблем: {n}. Всего токенов: вход {i}, выход {o} (≈ ${u})", { n: items.length, i: usage.input, o: usage.output, u: ((usage.input * 4 + usage.output * 20) / 1e6).toFixed(2) }));
 
     const now = new Date().toISOString();
     job.result = {
-      title: `Разбор от ${new Date().toLocaleDateString("ru-RU")}`,
+      title: t("Разбор от {d}", { d: new Date().toLocaleDateString(locale) }),
       created_at: now, updated_at: now, status: "ready", error: null,
       video_file: job.file.name.slice(0, 200),
       duration_sec: Math.round(job.duration * 10) / 10,
@@ -375,12 +377,12 @@ async function runAnalysis(ctx) {
       actions: actions.map((a) => ({ s: Math.round(a.s * 1000) / 1000, d: a.d, t: a.t })),
       problems: { foundAt: now, items },
     };
-    pstatus().textContent = "Готово. Проверьте результат и сохраните.";
+    pstatus().textContent = t("Готово. Проверьте результат и сохраните.");
   } catch (e) {
     job.cancel = true;
-    const msg = e?.status === 401 ? "Неверный API-ключ (401). Проверьте ключ." : e?.status === 429 ? "Слишком много запросов (429): подождите и попробуйте снова." : (e?.message || String(e));
-    log("Ошибка: " + msg);
-    const s = pstatus(); if (s) s.textContent = "Ошибка: " + msg;
+    const msg = e?.status === 401 ? t("Неверный API-ключ (401). Проверьте ключ.") : e?.status === 429 ? t("Слишком много запросов (429): подождите и попробуйте снова.") : (e?.message || String(e));
+    log(t("Ошибка:") + " " + msg);
+    const s = pstatus(); if (s) s.textContent = t("Ошибка:") + " " + msg;
   } finally {
     job.running = false;
     const st = view.querySelector("#startBtn"); if (st) st.disabled = false;
@@ -399,26 +401,26 @@ function renderResult(ctx) {
   const pct = Math.round((valueSec / r.duration_sec) * 100) || 0;
   box.innerHTML = `
     <div class="box" style="margin-top:16px">
-      <h3>Результат</h3>
-      <label class="field"><span>Название разбора</span><input id="resTitle" value="${esc(r.title)}" maxlength="120"></label>
-      <div class="sub">Длительность ${mmss(r.duration_sec)} · кадров ${r.frames_total} · полезная работа ${pct}% · проблем ${r.problems.items.length}</div>
+      <h3>${t("Результат")}</h3>
+      <label class="field"><span>${t("Название разбора")}</span><input id="resTitle" value="${esc(r.title)}" maxlength="120"></label>
+      <div class="sub">${t("Длительность {d} · кадров {f} · полезная работа {p}% · проблем {n}", { d: mmss(r.duration_sec), f: r.frames_total, p: pct, n: r.problems.items.length })}</div>
       <div class="rows" style="margin-top:12px">${r.problems.items.slice(0, 5).map((p) => `
-        <div class="row-item"><span class="txt"><div class="t">${esc(p.title)}</div><div class="d">${esc(p.note)}</div></span><span class="status other">${p.seconds} с</span></div>`).join("")}</div>
+        <div class="row-item"><span class="txt"><div class="t">${esc(p.title)}</div><div class="d">${esc(p.note)}</div></span><span class="status other">${p.seconds} ${t("с")}</span></div>`).join("")}</div>
       <div style="margin-top:14px;display:flex;gap:10px;flex-wrap:wrap">
-        <button class="btn-primary" id="saveRes">Сохранить в базу</button>
+        <button class="btn-primary" id="saveRes">${t("Сохранить в базу")}</button>
       </div>
       <p class="error" id="saveMsg"></p>
     </div>`;
   box.querySelector("#saveRes").onclick = async (e) => {
-    const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Сохраняю…";
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = t("Сохраняю…");
     r.title = box.querySelector("#resTitle").value.trim() || r.title;
     try {
       const ref = await addDoc(collection(db, "analyses"), own(r));
       job.result = null;
       onSaved(ref.id);
     } catch (err) {
-      btn.disabled = false; btn.textContent = "Сохранить в базу";
-      box.querySelector("#saveMsg").textContent = "Не удалось сохранить: " + (err.code || err.message);
+      btn.disabled = false; btn.textContent = t("Сохранить в базу");
+      box.querySelector("#saveMsg").textContent = t("Не удалось сохранить:") + " " + (err.code || err.message);
     }
   };
 }

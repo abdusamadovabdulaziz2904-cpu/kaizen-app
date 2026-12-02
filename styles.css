@@ -149,6 +149,18 @@ svg { flex: none; }
 .btn-outline.small { padding: 6px 14px; font-size: 13px; flex-shrink: 0; }
 .btn-outline.danger { border-color: var(--danger); color: var(--danger); }
 
+/* ── Язык ─────────────────────────────────────── */
+.lang-select {
+  appearance: none; -webkit-appearance: none;
+  background: var(--soft) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23888' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center / 12px;
+  color: var(--ink); border: 1.5px solid var(--line); border-radius: 999px;
+  padding: 8px 30px 8px 14px; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; flex-shrink: 0;
+}
+.lang-select:focus { outline: none; border-color: var(--g-500); box-shadow: 0 0 0 3px var(--g-100); }
+.login-lang { margin-top: 18px; display: flex; justify-content: center; }
+#langTop { margin-left: auto; display: flex; }
+#langTop + .user { margin-left: 12px; }
+
 /* ── Доступ ───────────────────────────────────── */
 .status.ok { color: var(--g-800); background: var(--g-100); }
 .ok-msg { color: var(--g-800); font-weight: 600; }

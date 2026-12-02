@@ -12,69 +12,70 @@
   <aside class="sidebar">
     <div class="logo">
       <span class="logo-mark"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 12.5l2.6 2.6L16 9.7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      Кайдзен
+      <span data-i18n="Кайдзен">Кайдзен</span>
     </div>
 
-    <div class="nav-title">Меню</div>
+    <div class="nav-title" data-i18n="Меню">Меню</div>
     <nav class="nav" id="tabs">
       <button data-tab="overview" class="active">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="2"/></svg>
-        Обзор
+        <span data-i18n="Обзор">Обзор</span>
       </button>
       <button data-tab="analyses">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9.5 2.5h5"/></svg>
-        Анализы <span class="badge" id="badgeA"></span>
+        <span data-i18n="Анализы">Анализы</span> <span class="badge" id="badgeA"></span>
       </button>
       <button data-tab="new">
         <svg viewBox="0 0 24 24"><rect x="2.5" y="5" width="14" height="14" rx="3"/><path d="M16.5 10l5-3v10l-5-3M9.5 9v6M6.5 12h6"/></svg>
-        Новый разбор
+        <span data-i18n="Новый разбор">Новый разбор</span>
       </button>
       <button data-tab="diagrams">
         <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M3 9h7v12M14 3v8h7"/></svg>
-        Диаграммы
+        <span data-i18n="Диаграммы">Диаграммы</span>
       </button>
       <button data-tab="kaizen">
         <svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>
-        Кайдзен <span class="badge" id="badgeK"></span>
+        <span data-i18n="Кайдзен">Кайдзен</span> <span class="badge" id="badgeK"></span>
       </button>
       <button data-tab="ops">
         <svg viewBox="0 0 24 24"><path d="M3 21h18"/><rect x="4.5" y="11" width="4" height="10" rx="1"/><rect x="10" y="6" width="4" height="15" rx="1"/><rect x="15.5" y="13" width="4" height="8" rx="1"/><path d="M3 8.5h18" stroke-dasharray="2 2"/></svg>
-        Операции и загрузка
+        <span data-i18n="Операции и загрузка">Операции и загрузка</span>
       </button>
       <button data-tab="takt">
         <svg viewBox="0 0 24 24"><path d="M9 3h6l3.5 17a1 1 0 0 1-1 1.2h-11a1 1 0 0 1-1-1.2z"/><path d="M12 16l4-9M7.5 16h9"/></svg>
-        Время такта
+        <span data-i18n="Время такта">Время такта</span>
       </button>
     </nav>
 
-    <div class="nav-title">Общее</div>
+    <div class="nav-title" data-i18n="Общее">Общее</div>
     <nav class="nav">
       <button data-tab="members" id="membersBtn" hidden>
         <svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18.5 14.5A6.5 6.5 0 0 1 21.5 20"/></svg>
-        Доступ
+        <span data-i18n="Доступ">Доступ</span>
       </button>
       <button id="logout">
         <svg viewBox="0 0 24 24"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4"/></svg>
-        Выйти
+        <span data-i18n="Выйти">Выйти</span>
       </button>
     </nav>
 
     <div class="promo">
       <div class="promo-icon">✓</div>
-      <b>Lean-разборы</b>
-      <span>Данные из Firebase, проект «Kaizen»</span>
+      <b data-i18n="Lean-разборы">Lean-разборы</b>
+      <span data-i18n="Данные из Firebase, проект «Kaizen»">Данные из Firebase, проект «Kaizen»</span>
     </div>
   </aside>
 
   <div class="main">
     <header class="topbar">
-      <button class="menu-btn" id="menuBtn" aria-label="Меню">
+      <button class="menu-btn" id="menuBtn" aria-label="Меню" data-i18n-aria="Меню">
         <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
       </button>
       <div class="search">
         <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
-        <input id="search" placeholder="Поиск по проблемам и действиям" autocomplete="off">
+        <input id="search" placeholder="Поиск по проблемам и действиям" data-i18n-ph="Поиск по проблемам и действиям" autocomplete="off">
       </div>
+      <span id="langTop"></span>
       <div class="user" id="user"></div>
     </header>
     <section id="view"></section>
@@ -83,10 +84,11 @@
   <section class="login" id="login" hidden>
     <div class="login-card">
       <span class="logo-mark big"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 12.5l2.6 2.6L16 9.7" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
-      <h1>Кайдзен</h1>
-      <p>Разборы операций, планировки и предложения по улучшению.</p>
-      <button class="btn-primary" id="loginBtn">Войти через Google</button>
+      <h1 data-i18n="Кайдзен">Кайдзен</h1>
+      <p data-i18n="Разборы операций, планировки и предложения по улучшению.">Разборы операций, планировки и предложения по улучшению.</p>
+      <button class="btn-primary" id="loginBtn" data-i18n="Войти через Google">Войти через Google</button>
       <p class="error" id="loginError"></p>
+      <div id="langLogin" class="login-lang"></div>
     </div>
   </section>
 

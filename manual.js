@@ -2,15 +2,19 @@
 // Приложение показывает каждый N-й кадр, человек отмечает действие и тип (полезная работа / потери).
 import { collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { own } from "./data.js";
+import { t, locale } from "./i18n.js";
 
 const CATEGORIES = {
-  motion: "Лишние движения", transport: "Транспортировка", inventory: "Запасы", waiting: "Ожидание",
-  defects: "Брак", overprocessing: "Лишняя обработка", overproduction: "Перепроизводство", skills: "Неиспользованные навыки", other: "Другое",
+  motion: t("Лишние движения"), transport: t("Транспортировка"), inventory: t("Запасы"), waiting: t("Ожидание"),
+  defects: t("Брак"), overprocessing: t("Лишняя обработка"), overproduction: t("Перепроизводство"), skills: t("Неиспользованные навыки"), other: t("Другое"),
 };
+const VALUE = t("Полезная работа"), WASTE = t("Потери");
+const typeName = (x) => (x === "value" ? VALUE : WASTE);
+const defaultTitle = () => t("Разбор от {d}", { d: new Date().toLocaleDateString(locale) });
 const DRAFT_PREFIX = "kaizen.manualDraft.";
 // время с сотыми: 1:05.33
-export const preciseTime = (t) => {
-  const cs = Math.floor(t * 100 + 1e-6);
+export const preciseTime = (sec) => {
+  const cs = Math.floor(sec * 100 + 1e-6);
   const s = Math.floor(cs / 100);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${String(cs % 100).padStart(2, "0")}`;
 };
@@ -33,13 +37,13 @@ const saveDraft = () => {
 const clearDraft = () => { try { localStorage.removeItem(DRAFT_PREFIX + m.key); } catch { /* ничего */ } };
 
 export function mountManual(ctx, job, vid, box) {
-  const { esc, mmss } = ctx;
+  const { esc } = ctx;
   const stepSec = job.step / job.fps;
   const key = `${job.file.name}|${job.file.size}|${job.step}|${job.fps}`;
   if (m.key !== key) {
     m.key = key;
     m.times = [];
-    for (let t = 0; t <= job.duration - 0.001; t += stepSec) m.times.push(Math.round(t * 1000) / 1000);
+    for (let x = 0; x <= job.duration - 0.001; x += stepSec) m.times.push(Math.round(x * 1000) / 1000);
     const d = loadDraft(key);
     m.labels = d?.labels?.length === m.times.length ? d.labels : new Array(m.times.length).fill(null);
     m.cur = Math.min(d?.cur || 0, m.times.length - 1);
@@ -52,39 +56,40 @@ export function mountManual(ctx, job, vid, box) {
   const used = () => {
     const counts = new Map();
     for (const l of m.labels) if (l) counts.set(l.d + "\u0000" + l.t, (counts.get(l.d + "\u0000" + l.t) || 0) + 1);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k]) => { const [d, t] = k.split("\u0000"); return { d, t }; });
+    return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([k]) => { const [d, x] = k.split("\u0000"); return { d, t: x }; });
   };
+  const SPACE = t("Пробел");
 
   box.innerHTML = `
     <div class="box labeler">
-      <h3>Разметка кадров <span class="sub" id="lbCount"></span></h3>
+      <h3>${t("Разметка кадров")} <span class="sub" id="lbCount"></span></h3>
       <div class="frame-view"><canvas id="lbCanvas"></canvas><div class="frame-badge" id="lbBadge"></div></div>
-      <svg class="lb-strip" id="lbStrip" viewBox="0 0 ${total} 10" preserveAspectRatio="none" aria-label="Размеченные кадры"></svg>
+      <svg class="lb-strip" id="lbStrip" viewBox="0 0 ${total} 10" preserveAspectRatio="none" aria-label="${t("Размеченные кадры")}"></svg>
 
       <div class="lb-nav">
-        <button class="pill-btn" id="lbPrev" title="Предыдущий кадр (←)">← Назад</button>
+        <button class="pill-btn" id="lbPrev" title="${t("Предыдущий кадр (←)")}">← ${t("Назад")}</button>
         <span class="sub" id="lbPos"></span>
-        <button class="pill-btn" id="lbNextUnl" title="К первому неразмеченному">К неразмеченному</button>
+        <button class="pill-btn" id="lbNextUnl" title="${t("К первому неразмеченному")}">${t("К неразмеченному")}</button>
       </div>
 
-      <label class="field"><span>Что делает сотрудник</span>
-        <input id="lbDesc" list="lbList" maxlength="140" placeholder="Например: Нарезает морковь" value="${esc(m.brush.d)}" autocomplete="off">
+      <label class="field"><span>${t("Что делает сотрудник")}</span>
+        <input id="lbDesc" list="lbList" maxlength="140" placeholder="${esc(t("Например: Нарезает морковь"))}" value="${esc(m.brush.d)}" autocomplete="off">
         <datalist id="lbList"></datalist></label>
       <div class="chips" id="lbChips"></div>
 
       <div class="type-switch">
-        <button id="lbValue" class="${m.brush.t === "value" ? "on value" : ""}">Полезная работа <kbd>1</kbd></button>
-        <button id="lbWaste" class="${m.brush.t === "waste" ? "on waste" : ""}">Потери <kbd>2</kbd></button>
+        <button id="lbValue" class="${m.brush.t === "value" ? "on value" : ""}">${VALUE} <kbd>1</kbd></button>
+        <button id="lbWaste" class="${m.brush.t === "waste" ? "on waste" : ""}">${WASTE} <kbd>2</kbd></button>
       </div>
 
       <div class="lb-actions">
-        <button class="btn-primary" id="lbMark">Отметить и дальше <kbd>Пробел</kbd></button>
-        <button class="btn-outline" id="lbMarkSec">Отметить 1 секунду <kbd>Shift+Пробел</kbd></button>
+        <button class="btn-primary" id="lbMark">${t("Отметить и дальше")} <kbd>${SPACE}</kbd></button>
+        <button class="btn-outline" id="lbMarkSec">${t("Отметить 1 секунду")} <kbd>Shift+${SPACE}</kbd></button>
       </div>
-      <p class="sub">Подсказка: впишите действие, выберите тип и жмите <b>Пробел</b> на каждом кадре, пока действие продолжается. Когда действие сменилось — поменяйте текст или нажмите на подсказку выше. <b>←/→</b> — листать без отметки.</p>
+      <p class="sub">${t("Подсказка: впишите действие, выберите тип и жмите <b>Пробел</b> на каждом кадре, пока действие продолжается. Когда действие сменилось — поменяйте текст или нажмите на подсказку выше. <b>←/→</b> — листать без отметки.")}</p>
       <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:6px">
-        <button class="btn-primary" id="lbFinish">Готово → итоги</button>
-        <button class="pill-btn danger" id="lbReset">Начать разметку заново</button>
+        <button class="btn-primary" id="lbFinish">${t("Готово → итоги")}</button>
+        <button class="pill-btn danger" id="lbReset">${t("Начать разметку заново")}</button>
       </div>
     </div>
     <div id="lbFinishBox"></div>`;
@@ -102,7 +107,7 @@ export function mountManual(ctx, job, vid, box) {
   const drawChips = () => {
     const list = used();
     box.querySelector("#lbChips").innerHTML = list.map((u, i) =>
-      `<button class="chip ${u.t}" data-i="${i}" title="${u.t === "value" ? "Полезная работа" : "Потери"}">${esc(u.d)}</button>`).join("");
+      `<button class="chip ${u.t}" data-i="${i}" title="${typeName(u.t)}">${esc(u.d)}</button>`).join("");
     box.querySelector("#lbList").innerHTML = list.map((u) => `<option value="${esc(u.d)}">`).join("");
     box.querySelectorAll("#lbChips .chip").forEach((b) => b.onclick = () => { setBrush(list[+b.dataset.i]); });
   };
@@ -113,18 +118,18 @@ export function mountManual(ctx, job, vid, box) {
     box.querySelector("#lbWaste").className = m.brush.t === "waste" ? "on waste" : "";
   };
   const show = async () => {
-    const i = m.cur, t = m.times[i], l = m.labels[i];
-    box.querySelector("#lbPos").textContent = `Кадр ${i + 1} из ${total} · ${preciseTime(t)}`;
-    box.querySelector("#lbCount").textContent = `размечено ${labeled()} из ${total}`;
+    const i = m.cur, tm = m.times[i], l = m.labels[i];
+    box.querySelector("#lbPos").textContent = t("Кадр {i} из {n} · {t}", { i: i + 1, n: total, t: preciseTime(tm) });
+    box.querySelector("#lbCount").textContent = t("размечено {a} из {n}", { a: labeled(), n: total });
     const badge = box.querySelector("#lbBadge");
     badge.className = "frame-badge " + (l ? l.t : "");
-    badge.textContent = l ? `${l.t === "value" ? "Полезная работа" : "Потери"}: ${l.d}` : "Не размечен";
+    badge.textContent = l ? `${typeName(l.t)}: ${l.d}` : t("Не размечен");
     drawStrip();
     const my = ++seekToken;
     await new Promise((res) => {
       const on = () => { vid.removeEventListener("seeked", on); res(); };
       vid.addEventListener("seeked", on);
-      vid.currentTime = Math.min(t, Math.max(0, vid.duration - 0.001));
+      vid.currentTime = Math.min(tm, Math.max(0, vid.duration - 0.001));
     });
     if (my !== seekToken) return; // пользователь уже ушёл дальше
     const w = canvas.clientWidth || 640;
@@ -156,7 +161,7 @@ export function mountManual(ctx, job, vid, box) {
   });
   box.querySelector("#lbReset").onclick = (e) => {
     const b = e.currentTarget;
-    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = "Точно стереть разметку?"; return; }
+    if (b.dataset.confirm !== "1") { b.dataset.confirm = "1"; b.textContent = t("Точно стереть разметку?"); return; }
     m.labels = new Array(total).fill(null); m.cur = 0; m.problems = []; clearDraft(); mountManual(ctx, job, vid, box);
   };
   box.querySelector("#lbFinish").onclick = () => { m.showFinish = true; renderFinish(ctx, job, box); box.querySelector("#lbFinishBox").scrollIntoView({ behavior: "smooth" }); };
@@ -198,35 +203,35 @@ function renderFinish(ctx, job, box) {
 
   host.innerHTML = `
     <div class="box" style="margin-top:16px">
-      <h3>Итоги разметки</h3>
-      ${done < total ? `<div class="verdict bad">Размечено ${done} из ${total} кадров. Неразмеченные кадры в разбор не попадут.</div>` : `<div class="verdict ok">✓ Все ${total} кадров размечены.</div>`}
+      <h3>${t("Итоги разметки")}</h3>
+      ${done < total ? `<div class="verdict bad">${t("Размечено {a} из {n} кадров. Неразмеченные кадры в разбор не попадут.", { a: done, n: total })}</div>` : `<div class="verdict ok">✓ ${t("Все {n} кадров размечены.", { n: total })}</div>`}
       <div class="stats" style="margin-top:12px">
-        <div class="stat"><div class="label">Полезная работа</div><div class="num">${Math.round((valueSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(valueSec)}</small></div></div>
-        <div class="stat"><div class="label">Потери</div><div class="num">${Math.round((wasteSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(wasteSec)}</small></div></div>
+        <div class="stat"><div class="label">${VALUE}</div><div class="num">${Math.round((valueSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(valueSec)}</small></div></div>
+        <div class="stat"><div class="label">${WASTE}</div><div class="num">${Math.round((wasteSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(wasteSec)}</small></div></div>
       </div>
-      <table><thead><tr><th>Действие</th><th>Тип</th><th class="num">Время</th></tr></thead><tbody>
-        ${acts.map(([k, s]) => { const [d, t] = k.split("\u0000"); return `<tr><td>${esc(d)}</td><td><span class="pill"><i style="background:${t === "value" ? "var(--value)" : "var(--waste)"}"></i>${t === "value" ? "Полезная работа" : "Потери"}</span></td><td class="num">${(Math.round(s * 10) / 10).toString().replace(".", ",")} с</td></tr>`; }).join("")}
+      <table><thead><tr><th>${t("Действие")}</th><th>${t("Тип")}</th><th class="num">${t("Время")}</th></tr></thead><tbody>
+        ${acts.map(([k, s]) => { const [d, x] = k.split("\u0000"); return `<tr><td>${esc(d)}</td><td><span class="pill"><i style="background:${x === "value" ? "var(--value)" : "var(--waste)"}"></i>${typeName(x)}</span></td><td class="num">${(Math.round(s * 10) / 10).toString().replace(".", ",")} ${t("с")}</td></tr>`; }).join("")}
       </tbody></table>
 
-      <h3 style="margin-top:18px">Проблемы и предложения <span class="sub">необязательно</span></h3>
+      <h3 style="margin-top:18px">${t("Проблемы и предложения")} <span class="sub">${t("необязательно")}</span></h3>
       <div id="pbList">${m.problems.map((p, i) => `
-        <div class="problem"><div class="head"><strong>${esc(p.title)}</strong><span class="sec-lost">${p.seconds} с</span></div>
+        <div class="problem"><div class="head"><strong>${esc(p.title)}</strong><span class="sec-lost">${p.seconds} ${t("с")}</span></div>
           <span class="pill">${esc(CATEGORIES[p.category] || p.category)}</span><p>${esc(p.note)}</p>
-          <button class="pill-btn danger" data-del="${i}">Убрать</button></div>`).join("") || `<div class="muted" style="margin-bottom:10px">Пока нет. Добавьте, что заметили, — или оставьте пустым и попросите Claude в чате найти проблемы по готовому хронометражу.</div>`}
+          <button class="pill-btn danger" data-del="${i}">${t("Убрать")}</button></div>`).join("") || `<div class="muted" style="margin-bottom:10px">${t("Пока нет. Добавьте, что заметили, — или оставьте пустым и попросите Claude в чате найти проблемы по готовому хронометражу.")}</div>`}
       </div>
       <div class="pb-form">
-        <label class="field"><span>Проблема</span><input id="pbTitle" maxlength="200" placeholder="Например: Ящики с овощами далеко от весов"></label>
+        <label class="field"><span>${t("Проблема")}</span><input id="pbTitle" maxlength="200" placeholder="${esc(t("Например: Ящики с овощами далеко от весов"))}"></label>
         <div class="field-row">
-          <label class="field"><span>Вид потерь</span><select id="pbCat">${Object.entries(CATEGORIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
-          <label class="field"><span>Теряется, сек</span><input id="pbSec" type="number" min="0" step="1" value="0"></label>
+          <label class="field"><span>${t("Вид потерь")}</span><select id="pbCat">${Object.entries(CATEGORIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+          <label class="field"><span>${t("Теряется, сек")}</span><input id="pbSec" type="number" min="0" step="1" value="0"></label>
         </div>
-        <label class="field"><span>Что предлагаем</span><input id="pbNote" maxlength="600" placeholder="Например: Поставить ящики на стеллаж рядом с весами"></label>
-        <button class="btn-outline" id="pbAdd">＋ Добавить проблему</button>
+        <label class="field"><span>${t("Что предлагаем")}</span><input id="pbNote" maxlength="600" placeholder="${esc(t("Например: Поставить ящики на стеллаж рядом с весами"))}"></label>
+        <button class="btn-outline" id="pbAdd">＋ ${t("Добавить проблему")}</button>
       </div>
 
-      <h3 style="margin-top:18px">Сохранение</h3>
-      <label class="field"><span>Название разбора</span><input id="resTitle" maxlength="120" value="${esc(`Разбор от ${new Date().toLocaleDateString("ru-RU")}`)}"></label>
-      <button class="btn-primary" id="saveManual" ${done ? "" : "disabled"}>Сохранить в базу</button>
+      <h3 style="margin-top:18px">${t("Сохранение")}</h3>
+      <label class="field"><span>${t("Название разбора")}</span><input id="resTitle" maxlength="120" value="${esc(defaultTitle())}"></label>
+      <button class="btn-primary" id="saveManual" ${done ? "" : "disabled"}>${t("Сохранить в базу")}</button>
       <p class="error" id="saveMsg"></p>
     </div>`;
 
@@ -242,12 +247,12 @@ function renderFinish(ctx, job, box) {
     saveDraft(); renderFinish(ctx, job, box);
   };
   host.querySelector("#saveManual").onclick = async (e) => {
-    const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Сохраняю…";
+    const btn = e.currentTarget; btn.disabled = true; btn.textContent = t("Сохраняю…");
     const now = new Date().toISOString();
     const actions = [];
     m.labels.forEach((l, i) => { if (l) actions.push({ s: m.times[i], d: l.d, t: l.t }); });
     const doc = {
-      title: host.querySelector("#resTitle").value.trim() || `Разбор от ${new Date().toLocaleDateString("ru-RU")}`,
+      title: host.querySelector("#resTitle").value.trim() || defaultTitle(),
       created_at: now, updated_at: now, status: "ready", error: null,
       video_file: job.file.name.slice(0, 200),
       duration_sec: Math.round(job.duration * 10) / 10,
@@ -261,8 +266,8 @@ function renderFinish(ctx, job, box) {
       clearDraft(); m.key = "";
       onSaved(ref.id);
     } catch (err) {
-      btn.disabled = false; btn.textContent = "Сохранить в базу";
-      host.querySelector("#saveMsg").textContent = "Не удалось сохранить: " + (err.code || err.message);
+      btn.disabled = false; btn.textContent = t("Сохранить в базу");
+      host.querySelector("#saveMsg").textContent = t("Не удалось сохранить:") + " " + (err.code || err.message);
     }
   };
 }
