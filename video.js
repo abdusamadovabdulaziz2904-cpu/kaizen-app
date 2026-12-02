@@ -1,6 +1,7 @@
 // Разбор видео: берём каждый N-й кадр, отправляем кадры в Claude, собираем хронометраж и проблемы.
 import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+esm";
 import { collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { own } from "./data.js";
 import { mountManual } from "./manual.js";
 
 const MODEL = "claude-opus-5-5";
@@ -412,7 +413,7 @@ function renderResult(ctx) {
     const btn = e.currentTarget; btn.disabled = true; btn.textContent = "Сохраняю…";
     r.title = box.querySelector("#resTitle").value.trim() || r.title;
     try {
-      const ref = await addDoc(collection(db, "analyses"), r);
+      const ref = await addDoc(collection(db, "analyses"), own(r));
       job.result = null;
       onSaved(ref.id);
     } catch (err) {

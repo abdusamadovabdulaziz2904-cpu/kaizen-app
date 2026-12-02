@@ -1,6 +1,7 @@
 // Ручная разметка кадров: бесплатно, без ИИ.
 // Приложение показывает каждый N-й кадр, человек отмечает действие и тип (полезная работа / потери).
 import { collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { own } from "./data.js";
 
 const CATEGORIES = {
   motion: "Лишние движения", transport: "Транспортировка", inventory: "Запасы", waiting: "Ожидание",
@@ -256,7 +257,7 @@ function renderFinish(ctx, job, box) {
       problems: { foundAt: now, items: m.problems },
     };
     try {
-      const ref = await addDoc(collection(db, "analyses"), doc);
+      const ref = await addDoc(collection(db, "analyses"), own(doc));
       clearDraft(); m.key = "";
       onSaved(ref.id);
     } catch (err) {

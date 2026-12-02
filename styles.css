@@ -146,6 +146,15 @@ svg { flex: none; }
   background: transparent; color: var(--ink); border: 1.5px solid var(--g-800); border-radius: 999px;
   padding: 10px 20px; font-weight: 700;
 }
+.btn-outline.small { padding: 6px 14px; font-size: 13px; flex-shrink: 0; }
+.btn-outline.danger { border-color: var(--danger); color: var(--danger); }
+
+/* ── Доступ ───────────────────────────────────── */
+.status.ok { color: var(--g-800); background: var(--g-100); }
+.ok-msg { color: var(--g-800); font-weight: 600; }
+.no-access { max-width: 520px; margin: 40px auto; padding: 28px; }
+.no-access h2 { margin: 0 0 10px; font-size: 22px; }
+.no-access p { color: var(--ink-2); margin: 0 0 12px; overflow-wrap: anywhere; }
 
 /* ── Карточки ─────────────────────────────────── */
 .grid { display: grid; gap: 16px; }

@@ -7,6 +7,8 @@ import { firebaseConfig } from "./firebase-config.js";
 import { renderNewAnalysis } from "./video.js";
 import { preciseTime } from "./manual.js";
 import { renderOps } from "./ops.js";
+import { myDocs, own, accessOf, claimLegacy } from "./data.js";
+import { renderMembers } from "./members.js";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -76,9 +78,26 @@ onAuthStateChanged(auth, async (user) => {
   $("user").innerHTML = `
     <span class="avatar">${user.photoURL ? `<img src="${esc(user.photoURL)}" alt="" referrerpolicy="no-referrer">` : esc(initials)}</span>
     <span class="who"><div class="name">${esc(name)}</div><div class="mail">${esc(user.email || "")}</div></span>`;
+  $("view").innerHTML = `<div class="empty">Проверяю доступ…</div>`;
+  state.access = await accessOf(db, user.email);
+  document.querySelector('[data-tab="members"]').hidden = state.access !== "admin";
+  if (state.access === "none") {
+    state.loaded = false;
+    $("view").innerHTML = `<div class="card no-access">
+      <h2>Нет доступа</h2>
+      <p>Аккаунт <b>${esc(user.email || "")}</b> ещё не добавлен в программу «Кайдзен».</p>
+      <p>Попросите владельца программы добавить этот адрес на странице «Доступ», затем обновите страницу.</p>
+      <button class="btn-outline" id="noAccessOut">Войти другим аккаунтом</button>
+    </div>`;
+    $("noAccessOut").onclick = logout;
+    return;
+  }
+  if (state.access === "admin") await claimLegacy(db);
   await loadData();
 });
-$("logout").onclick = () => signOut(auth);
+// после выхода перезагружаем страницу, чтобы данные прежнего пользователя не остались в памяти
+const logout = () => signOut(auth).then(() => location.reload());
+$("logout").onclick = logout;
 $("menuBtn").onclick = () => document.body.classList.toggle("menu-open");
 $("search").addEventListener("input", (e) => {
   state.q = e.target.value.trim().toLowerCase();
@@ -89,7 +108,7 @@ $("search").addEventListener("input", (e) => {
 async function loadData() {
   $("view").innerHTML = `<div class="empty">Загружаю данные…</div>`;
   try {
-    const [a, d] = await Promise.all([getDocs(collection(db, "analyses")), getDocs(collection(db, "diagrams"))]);
+    const [a, d] = await Promise.all([myDocs(db, "analyses"), myDocs(db, "diagrams")]);
     state.analyses = a.docs.map((x) => ({ id: x.id, ...x.data() }))
       .sort((p, q) => String(q.created_at).localeCompare(String(p.created_at)));
     state.diagrams = d.docs.map((x) => ({ id: x.id, ...x.data() }))
@@ -104,7 +123,7 @@ async function loadData() {
   } catch (e) {
     const denied = e.code === "permission-denied";
     $("view").innerHTML = `<div class="card error">${denied
-      ? "У этого Google-аккаунта нет доступа к базе «Кайдзен». Войдите аккаунтом владельца проекта."
+      ? "У этого Google-аккаунта нет доступа к базе «Кайдзен». Попросите владельца программы добавить вас на странице «Доступ»."
       : "Ошибка загрузки: " + esc(e.message)}</div>`;
   }
 }
@@ -112,15 +131,15 @@ async function loadData() {
 // ── Вкладки ──────────────────────────────────────────────────
 function setTab(tab) {
   state.tab = tab;
-  $("tabs").querySelectorAll("button[data-tab]").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
+  document.querySelectorAll(".nav button[data-tab]").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
   document.body.classList.remove("menu-open");
   render();
   scrollTo({ top: 0 });
 }
-$("tabs").addEventListener("click", (e) => {
+document.querySelectorAll(".nav").forEach((nav) => nav.addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (b) setTab(b.dataset.tab);
-});
+}));
 
 function render() {
   if (!state.loaded) return;
@@ -129,6 +148,7 @@ function render() {
   else if (state.tab === "analyses") renderAnalyses();
   else if (state.tab === "diagrams") renderDiagrams();
   else if (state.tab === "takt") renderTakt();
+  else if (state.tab === "members") renderMembers({ view: $("view"), db, esc, me: auth.currentUser?.email || "" });
   else if (state.tab === "ops") renderOps({
     view: $("view"), db, esc, showTip, hideTip,
     taktList: () => state.takt.map((t) => ({ name: t.name || "Без названия", takt: taktCalc(t).takt })).filter((t) => t.takt > 0),
@@ -391,7 +411,7 @@ state.taktMsg = "";
 
 async function loadTakt() {
   try {
-    const s = await getDocs(collection(db, "takt"));
+    const s = await myDocs(db, "takt");
     state.takt = s.docs.map((x) => ({ id: x.id, ...x.data() }))
       .sort((p, q) => String(q.updated_at || q.created_at).localeCompare(String(p.updated_at || p.created_at)));
   } catch (e) { state.takt = []; state.taktMsg = "Не удалось загрузить сохранённые расчёты: " + (e.code || e.message); }
@@ -588,10 +608,10 @@ async function saveTakt() {
     if (state.taktEditId) {
       const old = state.takt.find((x) => x.id === state.taktEditId);
       data.created_at = old?.created_at || now;
-      await setDoc(doc(db, "takt", state.taktEditId), data);
+      await setDoc(doc(db, "takt", state.taktEditId), own(data));
     } else {
       data.created_at = now;
-      const ref = await addDoc(collection(db, "takt"), data);
+      const ref = await addDoc(collection(db, "takt"), own(data));
       state.taktEditId = ref.id;
     }
     state.taktForm = { ...TAKT_DEFAULT, ...data };

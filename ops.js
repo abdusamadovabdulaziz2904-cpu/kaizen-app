@@ -1,6 +1,7 @@
 // Пооперационная диаграмма и диаграмма загрузки операторов (Ямадзуми).
 // Данные вводятся вручную в таблицу; сохраняются в коллекцию Firestore «charts».
-import { collection, getDocs, addDoc, setDoc, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, addDoc, setDoc, deleteDoc, doc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { myDocs, own } from "./data.js";
 
 const EMPTY = () => ({ name: "", taktSec: 60, note: "", rows: [
   { op: "", operator: "Оператор 1", value: 0, waste: 0 },
@@ -13,7 +14,7 @@ const fmt = (s) => { const v = Math.round(s * 10) / 10; return (Number.isInteger
 
 async function loadCharts(db) {
   try {
-    const s = await getDocs(collection(db, "charts"));
+    const s = await myDocs(db, "charts");
     ops.list = s.docs.map((x) => ({ id: x.id, ...x.data() }))
       .sort((p, q) => String(q.updated_at || q.created_at).localeCompare(String(p.updated_at || p.created_at)));
   } catch (e) { ops.list = []; ops.msg = "Не удалось загрузить сохранённые диаграммы: " + (e.code || e.message); }
@@ -293,10 +294,10 @@ async function save(ctx) {
   try {
     if (ops.editId) {
       data.created_at = ops.list.find((x) => x.id === ops.editId)?.created_at || now;
-      await setDoc(doc(db, "charts", ops.editId), data);
+      await setDoc(doc(db, "charts", ops.editId), own(data));
     } else {
       data.created_at = now;
-      ops.editId = (await addDoc(collection(db, "charts"), data)).id;
+      ops.editId = (await addDoc(collection(db, "charts"), own(data))).id;
     }
     ops.form = { ...data, rows: rows.map((r) => ({ ...r })) };
     await loadCharts(db);
