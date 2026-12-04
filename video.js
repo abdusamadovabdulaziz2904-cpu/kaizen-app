@@ -1,8 +1,11 @@
 // Разбор видео: берём каждый N-й кадр, отправляем кадры в Claude, собираем хронометраж и проблемы.
-import Anthropic from "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+esm";
 import { collection, addDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { own } from "./data.js";
-import { mountManual } from "./manual.js";
+import { mountManual, MAX_FRAMES_HINT } from "./manual.js";
+
+// Библиотека Claude грузится с jsdelivr только при запуске платного разбора:
+// если этот сайт недоступен, ручной режим и остальная программа продолжают работать.
+const SDK_URL = "https://cdn.jsdelivr.net/npm/@anthropic-ai/sdk@0.39.0/+esm";
 import { t, locale, aiLanguage } from "./i18n.js";
 
 const MODEL = "claude-opus-5-5";
@@ -56,6 +59,7 @@ export function renderNewAnalysis(ctx) {
           </div>
           <div class="sub">${!frames ? t("Выберите видео, чтобы увидеть количество кадров.")
             : job.mode === "manual" ? t("Для разметки: <b>{n}</b> кадров (1 кадр каждые {s} с). Если кадров слишком много — увеличьте шаг.", { n: frames, s: every })
+              + (frames > MAX_FRAMES_HINT ? `<div class="verdict bad" style="margin-top:8px">⚠ ${t("Кадров много: разбор может не поместиться в базу (предел 1 МБ на разбор). Увеличьте шаг хотя бы до {n}.", { n: Math.ceil((job.step * frames) / MAX_FRAMES_HINT) })}</div>` : "")
             : t("Будет разобрано <b>{n}</b> кадров (1 кадр каждые {s} с), запросов к Claude: {r}. Примерная стоимость: <b>≈ ${u}</b>.", { n: frames, s: every, r: requests, u: estUsd.toFixed(2) })}</div>
         </div>
 
@@ -171,12 +175,12 @@ function detectFps(vid) {
   });
 }
 
-function seek(vid, t) {
+function seek(vid, time) {
   return new Promise((resolve, reject) => {
     const on = () => { vid.removeEventListener("seeked", on); resolve(); };
     vid.addEventListener("seeked", on);
     vid.onerror = () => reject(new Error(t("Не удалось прочитать кадр видео")));
-    vid.currentTime = Math.min(t, Math.max(0, vid.duration - 0.001));
+    vid.currentTime = Math.min(time, Math.max(0, vid.duration - 0.001));
   });
 }
 
@@ -249,7 +253,10 @@ const PROBLEM_SCHEMA = {
   additionalProperties: false,
 };
 
-function makeClient() {
+async function makeClient() {
+  let Anthropic;
+  try { ({ default: Anthropic } = await import(SDK_URL)); }
+  catch { throw new Error(t("Не удалось загрузить библиотеку Claude. Проверьте интернет и попробуйте снова.")); }
   return new Anthropic({ apiKey: readKey(), dangerouslyAllowBrowser: true, maxRetries: 4 });
 }
 
@@ -272,7 +279,7 @@ async function runAnalysis(ctx) {
   if (job.running) return;
   const vid = view.querySelector("#vid");
   const canvas = document.createElement("canvas");
-  const client = makeClient();
+  let client;
   const stepSec = job.step / job.fps;
   const times = [];
   for (let t = 0; t <= job.duration - 0.001; t += stepSec) times.push(Math.round(t * 1000) / 1000);
@@ -290,6 +297,7 @@ async function runAnalysis(ctx) {
   const actions = new Array(total);
 
   try {
+    client = await makeClient();
     // 1. Кадры: вырезаем последовательно (видео одно), отправляем пачками параллельно
     log(t("Кадров: {n}, шаг {s} кадров ({sec} с), запросов: {r}", { n: total, s: job.step, sec: stepSec.toFixed(3), r: chunks.length }));
     let doneFrames = 0, nextChunk = 0, prevDesc = "";

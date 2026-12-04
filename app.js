@@ -381,7 +381,7 @@ function renderKaizen() {
     <div class="card">
       <h3>${t("Потери по видам, секунд")}</h3>
       <div class="bars">${cats.map(([c, s]) => `
-        <div class="bar-row" data-tip="${esc(catLabel(c))}: ${s} ${S()} (${pct(s, totalLost)}%)">
+        <div class="bar-row" data-tip="${esc(`${esc(catLabel(c))}: ${s} ${S()} (${pct(s, totalLost)}%)`)}">
           <span>${esc(catLabel(c))}</span>
           <div class="bar-track"><div class="bar" style="width:${(s / max) * 100}%"></div></div>
           <span class="num">${s} ${S()}</span>
@@ -581,7 +581,7 @@ function renderTaktResults() {
       ${r.takt && bars.length ? `
         <div class="takt-chart">
           ${bars.map(([label, s]) => `
-            <div class="bar-row" data-tip="${esc(label)}: ${secFmt(s)}">
+            <div class="bar-row" data-tip="${esc(`${esc(label)}: ${secFmt(s)}`)}">
               <span>${esc(label)}</span>
               <div class="bar-track plain"><div class="bar ${s > r.takt ? "over" : ""}" style="width:${(s / maxB) * 100}%"></div>
                 <i class="takt-mark" style="left:${(r.takt / maxB) * 100}%"></i></div>
@@ -698,7 +698,7 @@ function renderOverview() {
         <div class="capsules">${shown.map((c) => {
           const s = byCat[c] || 0;
           const h = s ? Math.max(28, (s / maxCat) * 100) : 34;
-          return `<div class="capsule-col" data-tip="${esc(catLabel(c))}: ${s ? s + " " + S() : t("не найдено")}">
+          return `<div class="capsule-col" data-tip="${esc(`${esc(catLabel(c))}: ${s ? s + " " + S() : t("не найдено")}`)}">
             <div class="capsule ${s ? (s === maxCat ? "top" : "") : "empty"}" style="height:${h}%">${s === maxCat ? `<span class="flag">${s} ${S()}</span>` : ""}</div>
             <span class="cap-label">${esc(CAT_SHORT[c] || catLabel(c))}</span></div>`;
         }).join("")}</div>

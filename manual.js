@@ -12,6 +12,13 @@ const VALUE = t("Полезная работа"), WASTE = t("Потери");
 const typeName = (x) => (x === "value" ? VALUE : WASTE);
 const defaultTitle = () => t("Разбор от {d}", { d: new Date().toLocaleDateString(locale) });
 const DRAFT_PREFIX = "kaizen.manualDraft.";
+// Firestore хранит не больше 1 МБ в одной записи. Размер считаем по JSON — он чуть больше,
+// чем в базе, поэтому проверка с запасом.
+const SAVE_LIMIT = 1_000_000;
+// примерно 80 байт на размеченный кадр — после стольких кадров предупреждаем заранее
+export const MAX_FRAMES_HINT = 10_000;
+const sizeOf = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
+const mb = (b) => (b / 1048576).toFixed(2).replace(".", ",");
 // время с сотыми: 1:05.33
 export const preciseTime = (sec) => {
   const cs = Math.floor(sec * 100 + 1e-6);
@@ -201,6 +208,24 @@ function renderFinish(ctx, job, box) {
   m.labels.forEach((l) => { if (l) { const k = l.d + "\u0000" + l.t; byAct.set(k, (byAct.get(k) || 0) + stepSec); } });
   const acts = [...byAct.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
 
+  const buildDoc = (title) => {
+    const now = new Date().toISOString();
+    const actions = [];
+    m.labels.forEach((l, i) => { if (l) actions.push({ s: m.times[i], d: l.d, t: l.t }); });
+    return {
+      title: title || defaultTitle(),
+      created_at: now, updated_at: now, status: "ready", error: null,
+      video_file: job.file.name.slice(0, 200),
+      duration_sec: Math.round(job.duration * 10) / 10,
+      frames_total: total, fps: job.fps, frame_step: job.step, step_sec: Math.round(stepSec * 10000) / 10000,
+      model: "manual", source: "kaizen-web-manual",
+      actions,
+      problems: { foundAt: now, items: m.problems },
+    };
+  };
+  const tooBig = (d) => { const b = sizeOf(d); return b > SAVE_LIMIT ? t("Разбор слишком большой для базы: {s} МБ при пределе 1 МБ. Увеличьте шаг кадров (разметка начнётся заново) или сократите описания действий.", { s: mb(b) }) : ""; };
+  const sizeErr = done ? tooBig(buildDoc("")) : "";
+
   host.innerHTML = `
     <div class="box" style="margin-top:16px">
       <h3>${t("Итоги разметки")}</h3>
@@ -231,7 +256,8 @@ function renderFinish(ctx, job, box) {
 
       <h3 style="margin-top:18px">${t("Сохранение")}</h3>
       <label class="field"><span>${t("Название разбора")}</span><input id="resTitle" maxlength="120" value="${esc(defaultTitle())}"></label>
-      <button class="btn-primary" id="saveManual" ${done ? "" : "disabled"}>${t("Сохранить в базу")}</button>
+      ${sizeErr ? `<div class="verdict bad" style="margin-bottom:10px">⚠ ${esc(sizeErr)}</div>` : ""}
+      <button class="btn-primary" id="saveManual" ${done && !sizeErr ? "" : "disabled"}>${t("Сохранить в базу")}</button>
       <p class="error" id="saveMsg"></p>
     </div>`;
 
@@ -247,20 +273,11 @@ function renderFinish(ctx, job, box) {
     saveDraft(); renderFinish(ctx, job, box);
   };
   host.querySelector("#saveManual").onclick = async (e) => {
-    const btn = e.currentTarget; btn.disabled = true; btn.textContent = t("Сохраняю…");
-    const now = new Date().toISOString();
-    const actions = [];
-    m.labels.forEach((l, i) => { if (l) actions.push({ s: m.times[i], d: l.d, t: l.t }); });
-    const doc = {
-      title: host.querySelector("#resTitle").value.trim() || defaultTitle(),
-      created_at: now, updated_at: now, status: "ready", error: null,
-      video_file: job.file.name.slice(0, 200),
-      duration_sec: Math.round(job.duration * 10) / 10,
-      frames_total: total, fps: job.fps, frame_step: job.step, step_sec: Math.round(stepSec * 10000) / 10000,
-      model: "manual", source: "kaizen-web-manual",
-      actions,
-      problems: { foundAt: now, items: m.problems },
-    };
+    const btn = e.currentTarget;
+    const doc = buildDoc(host.querySelector("#resTitle").value.trim());
+    const big = tooBig(doc);
+    if (big) { host.querySelector("#saveMsg").textContent = big; return; }
+    btn.disabled = true; btn.textContent = t("Сохраняю…");
     try {
       const ref = await addDoc(collection(db, "analyses"), own(doc));
       clearDraft(); m.key = "";
