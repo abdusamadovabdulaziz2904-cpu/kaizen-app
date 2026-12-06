@@ -78,17 +78,27 @@ async function load(db) {
   try {
     const s = await getDoc(doc(db, "stages", st.owner));
     fromDoc(s.exists() ? s.data() : null);
-    st.msg = "";
-  } catch (e) { fromDoc(null); st.msg = t("Не удалось загрузить лист:") + " " + (e.code || e.message); st.ok = false; }
+    st.msg = ""; st.loadErr = false;
+  } catch (e) {
+    // лист не загрузился: показываем пустой, но не сохраняем — иначе пустой лист запишется поверх настоящего
+    fromDoc(null); st.loadErr = true; st.ok = false;
+    st.msg = t("Не удалось загрузить лист:") + " " + (e.code || e.message) + ". " + t("Изменения не сохраняются — обновите страницу.");
+  }
   st.loaded = true;
 }
 function schedule(ctx) {
-  clearTimeout(st.timer);
+  clearTimeout(st.timer); st.timer = null;
+  if (st.loadErr) return note(ctx.view, st.msg);
   note(ctx.view, "");
-  st.timer = setTimeout(() => save(ctx), SAVE_DELAY);
+  st.ctx = ctx;
+  st.timer = setTimeout(() => { st.timer = null; save(ctx); }, SAVE_DELAY);
 }
+// страница уходит с экрана (закрыли вкладку, заблокировали телефон) — сохранить сразу, не ждать паузы
+function flush() { if (st.timer && st.ctx) { clearTimeout(st.timer); st.timer = null; save(st.ctx); } }
+addEventListener("pagehide", flush);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
 async function save(ctx) {
-  if (!st.owner) return; // не вошёл — сохранять некуда
+  if (!st.owner || st.loadErr) return; // не вошёл или лист не загрузился — сохранять нельзя
   if (st.saving) { schedule(ctx); return; }
   st.saving = true;
   note(ctx.view, t("Сохраняю…"), true);
@@ -105,7 +115,7 @@ function note(view, text, ok = false) {
 // ── отрисовка ────────────────────────────────────────────────
 export async function renderStages(ctx) {
   const { view, db } = ctx;
-  if (!st.loaded || st.owner !== uid()) { view.innerHTML = `<div class="empty">${t("Загружаю…")}</div>`; await load(db); }
+  if (!st.loaded || st.loadErr || st.owner !== uid()) { view.innerHTML = `<div class="empty">${t("Загружаю…")}</div>`; await load(db); }
   draw(ctx);
 }
 
@@ -224,6 +234,7 @@ function compositionHtml(leads, sumT) {
 function bind(ctx) {
   const { view } = ctx;
   view.querySelectorAll("[data-p]").forEach((el) => el.addEventListener("input", () => {
+    if (el.validity.badInput) return; // число набрано не до конца («12.») — ждём следующую цифру
     const k = el.dataset.p;
     st.proc[k] = k === "portions" ? Math.max(1, Math.round(Number(el.value) || 1)) : k === "takt" ? n0(el.value) : el.value;
     schedule(ctx);
@@ -246,13 +257,13 @@ function bind(ctx) {
     el.onkeydown = (e) => { if (e.key === "Enter") open(); };
   });
 }
-// перерисовать, вернув курсор в то же поле
+// перерисовать, оставив на месте само поле, в котором печатают: так не сбиваются курсор
+// и набранный текст («12.0» не превращается в «12», цифры не встают в начало)
 function redrawKeepFocus(ctx, el) {
   const sel = el.dataset.p ? `[data-p="${el.dataset.p}"]` : `[data-e="${el.dataset.e}"]`;
-  const pos = el.type === "number" ? null : el.selectionStart;
   draw(ctx);
   const again = ctx.view.querySelector(sel);
-  if (again) { again.focus({ preventScroll: true }); if (pos != null) again.setSelectionRange(pos, pos); }
+  if (again && again !== el) { again.replaceWith(el); el.focus({ preventScroll: true }); }
 }
 const focusName = (view) => { const i = view.querySelector('[data-e="name"]'); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ behavior: "smooth", block: "nearest" }); } };
 
@@ -281,6 +292,7 @@ function drawEditor(ctx) {
       </div>
     </div>`;
   box.querySelectorAll("[data-e]").forEach((el) => el.addEventListener("input", () => {
+    if (el.validity.badInput) return; // число набрано не до конца («12.») — ждём следующую цифру
     const k = el.dataset.e;
     c[k] = el.type === "number" ? n0(el.value) : el.value;
     schedule(ctx);
