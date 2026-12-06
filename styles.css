@@ -462,3 +462,31 @@ kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid currentC
   .bar-row { grid-template-columns: 110px 1fr 56px; }
   .search { display: none; }
 }
+
+/* Лист этапов */
+.stage-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.stage { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px 18px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.stage.nested { background: var(--soft); border-radius: 16px; padding: 12px 14px; margin: 10px 0 0; }
+.stage-head { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; }
+.stage-head .stage-name { flex: 1; min-width: 0; font: inherit; font-size: 17px; font-weight: 700; color: var(--ink); background: transparent; border: 1.5px solid transparent; border-radius: 12px; padding: 6px 10px; }
+.stage-head .stage-name:hover { border-color: var(--line); }
+.stage-head .stage-name:focus { outline: none; border-color: var(--g-500); background: var(--card); box-shadow: 0 0 0 3px var(--g-100); }
+.stage-head .pill-btn { flex-shrink: 0; }
+.stage-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.stage-fields .field { margin-bottom: 0; }
+.stage-total { background: var(--g-100); color: var(--g-800); border-radius: 12px; padding: 9px 12px; font-size: 15px; font-weight: 700; line-height: 1.25; min-height: 41px; }
+.stage-total.over { background: rgba(208, 59, 59, .12); color: var(--danger); }
+.stage-note { margin-top: 8px; }
+.stage-bar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--line); margin-top: 12px; }
+.stage-bar i { display: block; height: 100%; }
+.stage-bar .v { background: var(--value); }
+.stage-bar .w { background: var(--waste); }
+.stage-kids { margin-left: 14px; padding-left: 14px; border-left: 2px solid var(--line); }
+@media (max-width: 700px) {
+  .stage-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-kpis { grid-template-columns: 1fr; }
+  .stage-head { flex-wrap: wrap; }
+  .stage-head .stage-name { flex-basis: 100%; }
+  .stage-kids { margin-left: 4px; padding-left: 10px; }
+}
+@media (prefers-color-scheme: dark) { .stage-total { color: var(--g-300); } .stage-total.over { color: #f08a8a; } }

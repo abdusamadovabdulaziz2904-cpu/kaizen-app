@@ -10,6 +10,7 @@ import { preciseTime } from "./manual.js";
 import { renderOps } from "./ops.js";
 import { myDocs, own, accessOf, claimLegacy } from "./data.js";
 import { renderMembers } from "./members.js";
+import { renderStages } from "./stages.js";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -155,6 +156,7 @@ function render() {
   else if (state.tab === "analyses") renderAnalyses();
   else if (state.tab === "diagrams") renderDiagrams();
   else if (state.tab === "takt") renderTakt();
+  else if (state.tab === "stages") renderStages({ view: $("view"), db, esc });
   else if (state.tab === "members") renderMembers({ view: $("view"), db, esc, me: auth.currentUser?.email || "" });
   else if (state.tab === "ops") renderOps({
     view: $("view"), db, esc, showTip, hideTip,
