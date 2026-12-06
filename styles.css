@@ -567,3 +567,4 @@ kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid currentC
 .pe-foot { margin-top: 14px; display: flex; justify-content: flex-end; }
 @media (max-width: 900px) { .pe-grid { grid-template-columns: 1fr; } .pe-title { font-size: 19px; } }
 @media (prefers-color-scheme: dark) { .pe-floor { fill: #151a16; } }
+.h-btns { display: inline-flex; gap: 8px; align-items: center; flex-wrap: wrap; }

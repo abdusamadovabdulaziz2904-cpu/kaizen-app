@@ -11,7 +11,7 @@ import { renderOps } from "./ops.js";
 import { myDocs, own, accessOf, claimLegacy } from "./data.js";
 import { renderMembers } from "./members.js";
 import { renderStages } from "./stages.js";
-import { PLAN_KIND, renderPlanEditor } from "./plan.js";
+import { PLAN_KIND, renderPlanEditor, syncPlanDrafts, deleteDiagram } from "./plan.js";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -109,6 +109,8 @@ $("search").addEventListener("input", (e) => {
 async function loadData() {
   $("view").innerHTML = `<div class="empty">${t("Загружаю данные…")}</div>`;
   try {
+    // планировки, которые в прошлый раз не успели уйти в базу (выключили компьютер, не было связи), — отправить сейчас
+    state.restoredPlans = await syncPlanDrafts(db);
     const [a, d] = await Promise.all([myDocs(db, "analyses"), myDocs(db, "diagrams")]);
     state.analyses = a.docs.map((x) => ({ id: x.id, ...x.data() }))
       .sort((p, q) => String(q.created_at).localeCompare(String(p.created_at)));
@@ -361,7 +363,11 @@ function renderDiagrams() {
       </button>`).join("")}
     </div>
     <div>
-      <h2 class="h-with-btn">${esc(d.title || NONAME)} <button class="btn-outline" id="editPlan">✎ ${t("Изменить план")}</button></h2>
+      ${state.restoredPlans ? `<div class="verdict ok" style="margin-bottom:12px">✓ ${t("Восстановлено и сохранено планировок, которые в прошлый раз не успели сохраниться: {n}", { n: state.restoredPlans })}</div>` : ""}
+      <h2 class="h-with-btn">${esc(d.title || NONAME)}
+        <span class="h-btns"><button class="btn-outline" id="editPlan">✎ ${t("Изменить план")}</button>
+        <button class="pill-btn danger" id="delPlan">${state.confirmDelD === d.id ? t("Точно удалить? Нажмите ещё раз") : t("Удалить")}</button></span></h2>
+      <p class="error" id="delPlanMsg"></p>
       ${d.kind === "photo" ? `<p class="sub">${t("Маршрут отмечался на фотографии, а сами фото хранились у старой программы и не сохранились. Точки показаны в относительных координатах.")}</p>` : ""}
       <div class="stats">
         <div class="stat"><div class="label">${t("Помещение")}</div><div class="num">${W}×${H} <small>${M}</small></div></div>
@@ -382,9 +388,20 @@ function renderDiagrams() {
     </div>
   </div>`;
 
-  v.querySelectorAll(".list button[data-id]").forEach((b) => b.onclick = () => { state.selD = b.dataset.id; render(); });
-  $("newPlan").onclick = () => editDiagram("new");
-  $("editPlan").onclick = () => editDiagram(d.id);
+  v.querySelectorAll(".list button[data-id]").forEach((b) => b.onclick = () => { state.selD = b.dataset.id; state.confirmDelD = null; render(); });
+  $("newPlan").onclick = () => { state.restoredPlans = 0; editDiagram("new"); };
+  $("editPlan").onclick = () => { state.restoredPlans = 0; editDiagram(d.id); };
+  // удаление — в два нажатия, чтобы не стереть случайно
+  $("delPlan").onclick = async () => {
+    if (state.confirmDelD !== d.id) { state.confirmDelD = d.id; return render(); }
+    state.confirmDelD = null;
+    try {
+      await deleteDiagram(db, d.id);
+      state.diagrams = state.diagrams.filter((x) => x.id !== d.id);
+      state.selD = state.diagrams[0]?.id ?? null;
+      render();
+    } catch (e) { $("delPlanMsg").textContent = t("Не удалось удалить:") + " " + (e.code || e.message); }
+  };
   v.querySelectorAll(".plan [data-tip]").forEach((el) => {
     el.addEventListener("mousemove", (ev) => showTip(el.dataset.tip, ev));
     el.addEventListener("mouseleave", hideTip);

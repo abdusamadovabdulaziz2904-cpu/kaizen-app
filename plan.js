@@ -36,6 +36,48 @@ const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()
 
 let ed = null; // открытая планировка
 
+// ── копия на этом компьютере ────────────────────────────────
+// Каждое изменение сразу пишется в память браузера. Запись в базу идёт следом; пока она не прошла
+// (нет связи, выключили компьютер, закрыли вкладку), копия остаётся и при следующем входе отправляется сама.
+const draftPrefix = () => "kaizen.planDraft." + uid() + ".";
+function writeDraft(e) {
+  try { localStorage.setItem(draftPrefix() + e.id, JSON.stringify({ data: buildData(e), ts: Date.now() })); }
+  catch { /* память браузера переполнена или запрещена — остаётся запись в базу */ }
+}
+function readDraft(id) {
+  try { return JSON.parse(localStorage.getItem(draftPrefix() + id) || "null"); } catch { return null; }
+}
+// удалить планировку: сначала копию на компьютере (иначе она «воскресит» план при следующем входе), потом запись в базе
+export async function deleteDiagram(db, id) {
+  removePlanDraft(id);
+  if (ed && ed.id === id) { clearTimeout(ed.timer); ed.timer = null; ed.dirty = false; }
+  // без связи удаление встаёт в очередь и уйдёт само; ждать ответа дольше 8 с не будем
+  await Promise.race([deleteDoc(doc(db, "diagrams", id)), new Promise((res) => setTimeout(res, 8000))]);
+}
+export function removePlanDraft(id) { try { localStorage.removeItem(draftPrefix() + id); } catch { /* нет хранилища */ } }
+function draftIds() {
+  const out = [];
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k?.startsWith(draftPrefix())) out.push(k.slice(draftPrefix().length)); } }
+  catch { /* нет хранилища */ }
+  return out;
+}
+// при входе в программу: отправить в базу всё, что не успело уйти в прошлый раз
+export async function syncPlanDrafts(db) {
+  if (!uid()) return 0;
+  let sent = 0;
+  for (const id of draftIds()) {
+    if (ed && ed.id === id) continue; // эту планировку сейчас редактируют — она сохранится сама
+    const d = readDraft(id);
+    if (!d?.data) { removePlanDraft(id); continue; }
+    // без связи Firestore не отвечает — не держим вход в программу дольше 5 с, копия остаётся до следующего раза
+    try {
+      const ok = await Promise.race([setDoc(doc(db, "diagrams", id), { ...d.data, owner: uid() }).then(() => true), new Promise((res) => setTimeout(() => res(false), 5000))]);
+      if (ok) { removePlanDraft(id); sent++; }
+    } catch { /* запись отклонена — копия остаётся, попробуем в следующий раз */ }
+  }
+  return sent;
+}
+
 function cleanItem(it) {
   return {
     id: String(it?.id || newId()).slice(0, 40), kind: PLAN_KIND[it?.kind] ? it.kind : "other",
@@ -47,7 +89,11 @@ function cleanItem(it) {
 // ── открыть редактор ────────────────────────────────────────
 // diagram — существующая запись или null для новой; onDone(id) — вернуться к просмотру
 export function renderPlanEditor({ view, db, esc, diagram, onDone }) {
-  const src = diagram || {};
+  let src = diagram || {};
+  // на компьютере есть копия новее, чем в базе (прошлый раз не успела отправиться) — открываем её
+  const dr = src.id && readDraft(src.id);
+  let restored = false;
+  if (dr?.data && String(dr.data.updated_at || "") > String(src.updated_at || "")) { src = { ...src, ...dr.data, id: src.id }; restored = true; }
   const now = new Date().toISOString();
   ed = {
     db, view, esc, onDone,
@@ -62,6 +108,7 @@ export function renderPlanEditor({ view, db, esc, diagram, onDone }) {
     sel: null, timer: null, saving: false, dirty: false, confirmDel: false, drag: null,
   };
   draw();
+  if (restored) { note(t("Восстановлены изменения, которые не успели сохраниться."), true); schedule(true); }
 }
 
 function draw() {
@@ -202,8 +249,12 @@ function bind() {
   view.querySelector("#peDel").onclick = async (e) => {
     if (!ed.confirmDel) { ed.confirmDel = true; e.currentTarget.textContent = t("Точно удалить? Нажмите ещё раз"); return; }
     clearTimeout(ed.timer); ed.timer = null;
-    try { if (!ed.isNew) await deleteDoc(doc(ed.db, "diagrams", ed.id)); ed.onDone(null, true); }
-    catch (err) { note(t("Не удалось удалить:") + " " + (err.code || err.message)); }
+    const e2 = ed;
+    try {
+      await deleteDiagram(e2.db, e2.id);
+      e2.dirty = false; if (ed === e2) ed = null; // закрыть, чтобы ничего не досохранилось после удаления
+      e2.onDone(null, true);
+    } catch (err) { note(t("Не удалось удалить:") + " " + (err.code || err.message)); }
   };
 
   // перетаскивание: захватываем указатель на самом <svg>, он не пересоздаётся при перерисовке
@@ -229,6 +280,7 @@ function bind() {
     if (d.mode === "move") { d.it.x = snap(p.x - d.dx); d.it.y = snap(p.y - d.dy); }
     else { d.it.w = snap(Math.max(MIN, d.w0 + p.x - d.x0)); d.it.h = snap(Math.max(MIN, d.h0 + p.y - d.y0)); }
     fit(d.it); drawSvg(); d.moved = true;
+    draftWhileDragging();
   });
   const end = () => { if (!ed.drag) return; const moved = ed.drag.moved; ed.drag = null; if (moved) { drawSide(); schedule(); } };
   svg.addEventListener("pointerup", end);
@@ -254,21 +306,26 @@ function note(text, ok = false) {
   const m = ed.view.querySelector("#peMsg"); if (!m) return;
   m.textContent = text; m.className = ok ? "sub ok-msg" : text ? "error" : "sub";
 }
-function schedule() {
-  ed.dirty = true; ed.confirmDel = false;
+// keepMsg — не стирать сообщение (например, «восстановлены изменения»)
+function schedule(keepMsg = false) {
+  ed.dirty = true; ed.confirmDel = false; ed.ver = (ed.ver || 0) + 1;
+  writeDraft(ed); // копия на компьютере — сразу, без паузы
   clearTimeout(ed.timer);
-  note("");
+  if (!keepMsg) note("");
   ed.timer = setTimeout(() => { ed.timer = null; save(); }, SAVE_DELAY);
 }
-async function flushNow() { if (ed?.timer) { clearTimeout(ed.timer); ed.timer = null; await save(); } else if (ed?.saving) await ed.saving; }
-addEventListener("pagehide", () => { if (ed?.timer) { clearTimeout(ed.timer); ed.timer = null; save(); } });
-document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && ed?.timer) { clearTimeout(ed.timer); ed.timer = null; save(); } });
+// во время перетаскивания тоже держим копию свежей (не чаще раза в 0,3 с)
+let lastDraft = 0;
+function draftWhileDragging() { const n = Date.now(); if (n - lastDraft > 300) { lastDraft = n; writeDraft(ed); } }
+async function flushNow() { if (ed?.timer) { clearTimeout(ed.timer); ed.timer = null; await save(); } }
+const flushOnLeave = () => { if (!ed) return; if (ed.drag) writeDraft(ed); if (ed.timer) { clearTimeout(ed.timer); ed.timer = null; save(); } };
+addEventListener("pagehide", flushOnLeave);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushOnLeave(); });
+// связь вернулась — дослать то, что не ушло
+addEventListener("online", () => { if (ed?.dirty) save(); });
 
-async function save() {
-  const e = ed;
-  if (!e || !uid()) return;
-  if (e.saving) { await e.saving; return save(); }
-  const data = {
+function buildData(e) {
+  return {
     ...e.rest,
     title: e.title.trim().slice(0, 120) || t("Планировка"),
     plan: { widthM: e.W, heightM: e.H, items: e.items.map(cleanItem) },
@@ -276,10 +333,24 @@ async function save() {
     created_at: e.created, updated_at: new Date().toISOString(),
     owner: uid(),
   };
+}
+
+// Запись в базу. Без связи Firestore не отвечает ни «да», ни «нет», поэтому ждём не дольше 8 с
+// и честно пишем, что план пока лежит только на этом компьютере.
+async function save() {
+  const e = ed;
+  if (!e || !uid()) return;
+  const ver = e.ver || 0;
+  const data = buildData(e);
   note(t("Сохраняю…"), true);
-  e.saving = Promise.resolve().then(() => setDoc(doc(e.db, "diagrams", e.id), data))
-    .then(() => { e.isNew = false; e.dirty = false; note("✓ " + t("Сохранено"), true); })
-    .catch((err) => note(t("Не удалось сохранить:") + " " + (err.code || err.message)))
-    .finally(() => { e.saving = false; });
-  await e.saving;
+  let timer;
+  const slow = new Promise((res) => { timer = setTimeout(() => res("slow"), 8000); });
+  try {
+    const r = await Promise.race([Promise.resolve().then(() => setDoc(doc(e.db, "diagrams", e.id), data)), slow]);
+    if (r === "slow") { note(t("Нет связи с базой. План сохранён на этом компьютере и отправится сам, когда связь появится.")); return; }
+    e.isNew = false;
+    if ((e.ver || 0) === ver) { e.dirty = false; removePlanDraft(e.id); note("✓ " + t("Сохранено"), true); }
+  } catch (err) {
+    note(t("Не удалось сохранить в базу:") + " " + (err.code || err.message) + ". " + t("Копия осталась на этом компьютере."));
+  } finally { clearTimeout(timer); }
 }

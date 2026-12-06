@@ -432,6 +432,11 @@ export default {
   "Время укажите так: 0:20 или 1:05.5. «По» должно быть позже «с».": ["Уақытты былай жазыңыз: 0:20 немесе 1:05.5. «Дейін» «бастап»-тан кейін болуы керек.", "Enter time like 0:20 or 1:05.5. “To” must be later than “from”.", "Vaqtni shunday yozing: 0:20 yoki 1:05.5. «Gacha» «dan» dan keyin boʻlishi kerak."],
   // ── Редактор планировки ──
   "Планировок пока нет. Нарисуйте помещение и расставьте в нём предметы.": ["Жоспарлар әлі жоқ. Бөлмені сызып, ішіне заттарды орналастырыңыз.", "No layouts yet. Draw a room and place items in it.", "Rejalar hali yoʻq. Xonani chizing va ichiga buyumlarni joylashtiring."],
+  "Восстановлено и сохранено планировок, которые в прошлый раз не успели сохраниться: {n}": ["Өткен жолы сақталмай қалған жоспарлар қалпына келтіріліп, сақталды: {n}", "Layouts that didn't save last time were restored and saved: {n}", "Oʻtgan safar saqlanmay qolgan rejalar tiklanib, saqlandi: {n}"],
+  "Восстановлены изменения, которые не успели сохраниться.": ["Сақталмай қалған өзгерістер қалпына келтірілді.", "Changes that hadn't been saved were restored.", "Saqlanmay qolgan oʻzgarishlar tiklandi."],
+  "Нет связи с базой. План сохранён на этом компьютере и отправится сам, когда связь появится.": ["Базамен байланыс жоқ. Жоспар осы компьютерде сақталды, байланыс пайда болғанда өзі жіберіледі.", "No connection to the database. The layout is saved on this computer and will be sent automatically when the connection returns.", "Baza bilan aloqa yoʻq. Reja shu kompyuterda saqlandi va aloqa paydo boʻlganda oʻzi yuboriladi."],
+  "Не удалось сохранить в базу:": ["Базаға сақтау мүмкін болмады:", "Could not save to the database:", "Bazaga saqlab boʻlmadi:"],
+  "Копия осталась на этом компьютере.": ["Көшірмесі осы компьютерде қалды.", "A copy is kept on this computer.", "Nusxasi shu kompyuterda qoldi."],
   "Новая планировка": ["Жаңа жоспар", "New layout", "Yangi reja"],
   "Изменить план": ["Жоспарды өзгерту", "Edit layout", "Rejani oʻzgartirish"],
   "Планировка": ["Жоспар", "Layout", "Reja"],
