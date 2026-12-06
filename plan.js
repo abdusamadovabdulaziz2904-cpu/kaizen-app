@@ -1,0 +1,285 @@
+// Редактор планировки: помещение в метрах на сетке, стены, двери, окна и предметы.
+// Предметы перетаскиваются мышью или пальцем, размер меняется за угол. Сохраняется само.
+// Запись — та же, что у старых планировок: diagrams/{id} { title, plan: { widthM, heightM, items }, points }.
+import { collection, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { uid } from "./data.js";
+import { t } from "./i18n.js";
+
+export const PLAN_KIND = {
+  machine: { label: t("Оборудование"), color: "var(--value)" },
+  table: { label: t("Стол"), color: "var(--s3)" },
+  shelf: { label: t("Стеллаж"), color: "var(--s4)" },
+  wall: { label: t("Стена"), color: "var(--muted)" },
+  door: { label: t("Дверь"), color: "var(--s5)" },
+  window: { label: t("Окно"), color: "#5aa9e6" },
+  other: { label: t("Другое"), color: "var(--s7)" },
+};
+// кнопки «добавить»: вид, подпись, размер по умолчанию в метрах
+const TOOLS = [
+  { kind: "wall", name: () => t("Стена"), w: 3, h: 0.15 },
+  { kind: "door", name: () => t("Дверь"), w: 0.9, h: 0.15 },
+  { kind: "window", name: () => t("Окно"), w: 1.2, h: 0.15 },
+  { kind: "table", name: () => t("Стол"), w: 1.2, h: 0.7, label: true },
+  { kind: "shelf", name: () => t("Стеллаж"), w: 1, h: 0.4, label: true },
+  { kind: "machine", name: () => t("Плита"), w: 0.9, h: 0.7, label: true },
+  { kind: "machine", name: () => t("Холодильник"), w: 0.8, h: 0.7, label: true },
+  { kind: "machine", name: () => t("Мойка"), w: 0.8, h: 0.6, label: true },
+  { kind: "machine", name: () => t("Оборудование"), w: 1, h: 1, label: true },
+  { kind: "other", name: () => t("Свой предмет"), w: 1, h: 1, label: true, custom: true },
+];
+const MAX_ITEMS = 400, SAVE_DELAY = 800, SNAP = 0.05, MIN = 0.1;
+const r2 = (x) => Math.round(x * 100) / 100;
+const snap = (x) => r2(Math.round(x / SNAP) * SNAP);
+const clampN = (x, a, b) => Math.min(b, Math.max(a, x));
+const num = (x, d) => { const v = Number(String(x ?? "").replace(",", ".")); return Number.isFinite(v) ? v : d; };
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random())).slice(0, 12);
+
+let ed = null; // открытая планировка
+
+function cleanItem(it) {
+  return {
+    id: String(it?.id || newId()).slice(0, 40), kind: PLAN_KIND[it?.kind] ? it.kind : "other",
+    x: r2(num(it?.x, 0)), y: r2(num(it?.y, 0)), w: r2(Math.max(MIN, num(it?.w, 1))), h: r2(Math.max(MIN, num(it?.h, 1))),
+    label: String(it?.label ?? "").slice(0, 60),
+  };
+}
+
+// ── открыть редактор ────────────────────────────────────────
+// diagram — существующая запись или null для новой; onDone(id) — вернуться к просмотру
+export function renderPlanEditor({ view, db, esc, diagram, onDone }) {
+  const src = diagram || {};
+  const now = new Date().toISOString();
+  ed = {
+    db, view, esc, onDone,
+    id: src.id || doc(collection(db, "diagrams")).id,
+    isNew: !src.id,
+    rest: Object.fromEntries(Object.entries(src).filter(([k]) => !["id", "title", "plan", "updated_at", "owner"].includes(k))),
+    title: String(src.title || ""),
+    W: clampN(num(src.plan?.widthM, 10), 1, 200), H: clampN(num(src.plan?.heightM, 8), 1, 200),
+    items: (src.plan?.items || []).slice(0, MAX_ITEMS).map(cleanItem),
+    points: src.points || [],
+    created: src.created_at || now,
+    sel: null, timer: null, saving: false, dirty: false, confirmDel: false, drag: null,
+  };
+  draw();
+}
+
+function draw() {
+  const { view, esc } = ed;
+  view.innerHTML = `
+    <div class="pe">
+      <div class="pe-head">
+        <input class="pe-title" id="peTitle" maxlength="120" value="${esc(ed.title)}" placeholder="${esc(t("Название планировки, например: Цех заготовки"))}">
+        <div class="pe-head-r">
+          <span class="sub" id="peMsg"></span>
+          <button class="btn-primary" id="peDone">${t("Готово")}</button>
+        </div>
+      </div>
+      <div class="pe-room">
+        <label class="field"><span>${t("Ширина, м")}</span><input id="peW" type="number" min="1" max="200" step="0.5" value="${ed.W}"></label>
+        <label class="field"><span>${t("Длина, м")}</span><input id="peH" type="number" min="1" max="200" step="0.5" value="${ed.H}"></label>
+        <span class="sub">${t("Клетка — 1 метр. Перетаскивайте предметы мышью или пальцем, размер — за уголок.")}</span>
+      </div>
+      <div class="pe-tools">${TOOLS.map((x, i) => `<button class="pill-btn" data-tool="${i}"><i style="background:${PLAN_KIND[x.kind].color}"></i>${esc(x.name())}</button>`).join("")}</div>
+      <div class="pe-grid">
+        <div class="plan-wrap pe-canvas"><svg class="plan pe-svg" id="peSvg" role="img" aria-label="${esc(t("План помещения"))}"></svg></div>
+        <div class="pe-side" id="peSide"></div>
+      </div>
+      <div class="pe-foot">
+        <button class="pill-btn danger" id="peDel">${t("Удалить планировку")}</button>
+      </div>
+    </div>`;
+  drawSvg();
+  drawSide();
+  bind();
+  note(ed.msg || "");
+}
+
+function drawSvg() {
+  const svg = ed.view.querySelector("#peSvg");
+  if (!svg) return;
+  const { W, H, esc } = ed;
+  const pad = 0.4;
+  svg.setAttribute("viewBox", `${-pad} ${-pad} ${W + pad * 2} ${H + pad * 2}`);
+  const grid = [];
+  for (let x = 1; x < W; x++) grid.push(`<line x1="${x}" y1="0" x2="${x}" y2="${H}"/>`);
+  for (let y = 1; y < H; y++) grid.push(`<line x1="0" y1="${y}" x2="${W}" y2="${y}"/>`);
+  const items = ed.items.map((it) => {
+    const k = PLAN_KIND[it.kind] || PLAN_KIND.other;
+    const sel = it.id === ed.sel;
+    const fs = Math.min(0.32, Math.max(0.14, Math.min(it.w, it.h) * 0.45));
+    return `<g class="pe-it${sel ? " sel" : ""}" data-it="${esc(it.id)}">
+      <rect class="item" x="${it.x}" y="${it.y}" width="${it.w}" height="${it.h}" rx="0.04" fill="${it.kind === "wall" ? "var(--ink)" : k.color}"/>
+      ${it.label ? `<text x="${it.x + it.w / 2}" y="${it.y + it.h / 2}" text-anchor="middle" dominant-baseline="central" style="font-size:${fs}px">${esc(it.label)}</text>` : ""}
+      ${sel ? `<rect class="pe-handle" data-handle="1" x="${it.x + it.w - 0.12}" y="${it.y + it.h - 0.12}" width="0.24" height="0.24" rx="0.04"/>` : ""}
+    </g>`;
+  }).join("");
+  const route = ed.points.length > 1 ? `<polyline class="route pe-route" points="${ed.points.map((p) => `${p.x * W},${p.y * H}`).join(" ")}"/>` : "";
+  svg.innerHTML = `
+    <rect class="pe-floor" x="0" y="0" width="${W}" height="${H}"/>
+    <g class="pe-gridlines">${grid.join("")}</g>
+    <rect class="room" x="0" y="0" width="${W}" height="${H}" vector-effect="non-scaling-stroke"/>
+    ${route}${items}
+    <text class="pe-size" x="${W}" y="${-0.12}" text-anchor="end">${W} × ${H} ${esc(t("м"))}</text>`;
+}
+
+function drawSide() {
+  const side = ed.view.querySelector("#peSide");
+  const { esc } = ed;
+  const it = ed.items.find((x) => x.id === ed.sel);
+  if (!it) {
+    side.innerHTML = `<div class="box"><h3>${t("Предметы")} (${ed.items.length})</h3>
+      <p class="sub">${ed.items.length ? t("Нажмите на предмет на плане, чтобы изменить его.") : t("Добавьте стены и предметы кнопками над планом.")}</p></div>`;
+    return;
+  }
+  const k = PLAN_KIND[it.kind] || PLAN_KIND.other;
+  side.innerHTML = `
+    <div class="box">
+      <h3><i class="pe-dot" style="background:${k.color}"></i>${esc(it.label || k.label)}</h3>
+      <label class="field"><span>${t("Подпись")}</span><input data-f="label" maxlength="60" value="${esc(it.label)}" placeholder="${esc(k.label)}"></label>
+      <div class="field-row">
+        <label class="field"><span>${t("Ширина, м")}</span><input data-f="w" type="number" min="${MIN}" step="0.05" value="${it.w}"></label>
+        <label class="field"><span>${t("Глубина, м")}</span><input data-f="h" type="number" min="${MIN}" step="0.05" value="${it.h}"></label>
+      </div>
+      <div class="field-row">
+        <label class="field"><span>${t("От левой стены, м")}</span><input data-f="x" type="number" step="0.05" value="${it.x}"></label>
+        <label class="field"><span>${t("От верхней стены, м")}</span><input data-f="y" type="number" step="0.05" value="${it.y}"></label>
+      </div>
+      <div class="pe-actions">
+        <button class="pill-btn" id="peRot">⟳ ${t("Повернуть")}</button>
+        <button class="pill-btn" id="peDup">⧉ ${t("Копия")}</button>
+        <button class="pill-btn danger" id="peRm">${t("Убрать")}</button>
+      </div>
+      <p class="sub">${t("Стрелки на клавиатуре двигают предмет на 5 см, Delete — убрать.")}</p>
+    </div>`;
+  side.querySelectorAll("[data-f]").forEach((el) => el.addEventListener("input", () => {
+    if (el.validity?.badInput) return;
+    const f = el.dataset.f;
+    if (f === "label") it.label = el.value.slice(0, 60);
+    else if (f === "w" || f === "h") it[f] = r2(Math.max(MIN, num(el.value, it[f])));
+    else it[f] = r2(num(el.value, it[f]));
+    fit(it); drawSvg(); schedule();
+  }));
+  side.querySelector("#peRot").onclick = () => { const cx = it.x + it.w / 2, cy = it.y + it.h / 2; [it.w, it.h] = [it.h, it.w]; it.x = snap(cx - it.w / 2); it.y = snap(cy - it.h / 2); fit(it); drawSvg(); drawSide(); schedule(); };
+  side.querySelector("#peDup").onclick = () => add({ ...it, id: newId(), x: it.x + 0.3, y: it.y + 0.3 });
+  side.querySelector("#peRm").onclick = () => remove(it.id);
+}
+
+// предмет не должен выходить за помещение
+function fit(it) {
+  it.w = r2(Math.min(it.w, ed.W)); it.h = r2(Math.min(it.h, ed.H));
+  it.x = r2(clampN(it.x, 0, ed.W - it.w)); it.y = r2(clampN(it.y, 0, ed.H - it.h));
+}
+function add(raw) {
+  if (ed.items.length >= MAX_ITEMS) return note(t("Не больше {n} предметов на плане.", { n: MAX_ITEMS }));
+  const it = cleanItem(raw); fit(it);
+  ed.items.push(it); ed.sel = it.id;
+  drawSvg(); drawSide(); schedule();
+}
+function remove(id) {
+  ed.items = ed.items.filter((x) => x.id !== id);
+  if (ed.sel === id) ed.sel = null;
+  drawSvg(); drawSide(); schedule();
+}
+
+function bind() {
+  const { view } = ed;
+  view.querySelector("#peTitle").addEventListener("input", (e) => { ed.title = e.target.value.slice(0, 120); schedule(); });
+  const room = (key, el) => el.addEventListener("change", () => {
+    ed[key] = clampN(Math.round(num(el.value, ed[key]) * 2) / 2, 1, 200); el.value = ed[key];
+    ed.items.forEach(fit); drawSvg(); drawSide(); schedule();
+  });
+  room("W", view.querySelector("#peW")); room("H", view.querySelector("#peH"));
+  view.querySelectorAll("[data-tool]").forEach((b) => b.onclick = () => {
+    const x = TOOLS[+b.dataset.tool];
+    // новый предмет — около середины плана, каждый следующий чуть сдвинут, чтобы не лечь поверх
+    const k = ed.items.length % 6;
+    add({ kind: x.kind, label: x.custom ? t("Предмет") : x.label ? x.name() : "", w: x.w, h: x.h,
+      x: snap(ed.W / 2 - x.w / 2 + (k - 2.5) * 0.5), y: snap(ed.H / 2 - x.h / 2 + (k - 2.5) * 0.5) });
+    if (x.custom) { const i = view.querySelector('[data-f="label"]'); if (i) { i.focus(); i.select(); } }
+  });
+  view.querySelector("#peDone").onclick = async () => { await flushNow(); ed.onDone(ed.items.length || !ed.isNew ? ed.id : null); };
+  view.querySelector("#peDel").onclick = async (e) => {
+    if (!ed.confirmDel) { ed.confirmDel = true; e.currentTarget.textContent = t("Точно удалить? Нажмите ещё раз"); return; }
+    clearTimeout(ed.timer); ed.timer = null;
+    try { if (!ed.isNew) await deleteDoc(doc(ed.db, "diagrams", ed.id)); ed.onDone(null, true); }
+    catch (err) { note(t("Не удалось удалить:") + " " + (err.code || err.message)); }
+  };
+
+  // перетаскивание: захватываем указатель на самом <svg>, он не пересоздаётся при перерисовке
+  const svg = view.querySelector("#peSvg");
+  const pt = (ev) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(svg.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
+  svg.addEventListener("pointerdown", (ev) => {
+    const g = ev.target.closest("[data-it]");
+    if (!g) { if (ed.sel) { ed.sel = null; drawSvg(); drawSide(); } return; }
+    const it = ed.items.find((x) => x.id === g.dataset.it);
+    if (!it) return;
+    ev.preventDefault();
+    const p = pt(ev);
+    ed.drag = ev.target.dataset.handle
+      ? { it, mode: "size", x0: p.x, y0: p.y, w0: it.w, h0: it.h }
+      : { it, mode: "move", dx: p.x - it.x, dy: p.y - it.y };
+    svg.setPointerCapture(ev.pointerId);
+    if (ed.sel !== it.id) { ed.sel = it.id; drawSide(); }
+    drawSvg();
+  });
+  svg.addEventListener("pointermove", (ev) => {
+    const d = ed.drag; if (!d) return;
+    const p = pt(ev);
+    if (d.mode === "move") { d.it.x = snap(p.x - d.dx); d.it.y = snap(p.y - d.dy); }
+    else { d.it.w = snap(Math.max(MIN, d.w0 + p.x - d.x0)); d.it.h = snap(Math.max(MIN, d.h0 + p.y - d.y0)); }
+    fit(d.it); drawSvg(); d.moved = true;
+  });
+  const end = () => { if (!ed.drag) return; const moved = ed.drag.moved; ed.drag = null; if (moved) { drawSide(); schedule(); } };
+  svg.addEventListener("pointerup", end);
+  svg.addEventListener("pointercancel", end);
+}
+
+// клавиши: стрелки двигают выбранный предмет, Delete убирает
+document.addEventListener("keydown", (e) => {
+  if (!ed || !ed.sel || !document.body.contains(ed.view.querySelector("#peSvg"))) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  const it = ed.items.find((x) => x.id === ed.sel); if (!it) return;
+  const step = e.shiftKey ? 0.5 : SNAP;
+  const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+  if (mv) { e.preventDefault(); it.x = r2(it.x + mv[0]); it.y = r2(it.y + mv[1]); fit(it); drawSvg(); drawSide(); schedule(); }
+  else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(it.id); }
+});
+
+// ── сохранение ──────────────────────────────────────────────
+function note(text, ok = false) {
+  if (!ed) return;
+  ed.msg = text;
+  const m = ed.view.querySelector("#peMsg"); if (!m) return;
+  m.textContent = text; m.className = ok ? "sub ok-msg" : text ? "error" : "sub";
+}
+function schedule() {
+  ed.dirty = true; ed.confirmDel = false;
+  clearTimeout(ed.timer);
+  note("");
+  ed.timer = setTimeout(() => { ed.timer = null; save(); }, SAVE_DELAY);
+}
+async function flushNow() { if (ed?.timer) { clearTimeout(ed.timer); ed.timer = null; await save(); } else if (ed?.saving) await ed.saving; }
+addEventListener("pagehide", () => { if (ed?.timer) { clearTimeout(ed.timer); ed.timer = null; save(); } });
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && ed?.timer) { clearTimeout(ed.timer); ed.timer = null; save(); } });
+
+async function save() {
+  const e = ed;
+  if (!e || !uid()) return;
+  if (e.saving) { await e.saving; return save(); }
+  const data = {
+    ...e.rest,
+    title: e.title.trim().slice(0, 120) || t("Планировка"),
+    plan: { widthM: e.W, heightM: e.H, items: e.items.map(cleanItem) },
+    points: e.points,
+    created_at: e.created, updated_at: new Date().toISOString(),
+    owner: uid(),
+  };
+  note(t("Сохраняю…"), true);
+  e.saving = Promise.resolve().then(() => setDoc(doc(e.db, "diagrams", e.id), data))
+    .then(() => { e.isNew = false; e.dirty = false; note("✓ " + t("Сохранено"), true); })
+    .catch((err) => note(t("Не удалось сохранить:") + " " + (err.code || err.message)))
+    .finally(() => { e.saving = false; });
+  await e.saving;
+}

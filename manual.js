@@ -20,6 +20,14 @@ export const MAX_FRAMES_HINT = 10_000;
 const sizeOf = (x) => new TextEncoder().encode(JSON.stringify(x)).length;
 const mb = (b) => (b / 1048576).toFixed(2).replace(".", ",");
 // время с сотыми: 1:05.33
+const mmssPlain = (sec) => { const v = Math.round(Number(sec) || 0); return `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`; };
+// «1:05», «1:05.5», «65», «65,5» → секунды; непонятное → null
+export const parseTime = (txt) => {
+  const s = String(txt || "").trim().replace(",", ".");
+  const mm = s.match(/^(\d{1,3}):([0-5]?\d(?:\.\d+)?)$/);
+  if (mm) return Number(mm[1]) * 60 + Number(mm[2]);
+  return /^\d+(\.\d+)?$/.test(s) ? Number(s) : null;
+};
 export const preciseTime = (sec) => {
   const cs = Math.floor(sec * 100 + 1e-6);
   const s = Math.floor(cs / 100);
@@ -208,6 +216,18 @@ function renderFinish(ctx, job, box) {
   m.labels.forEach((l) => { if (l) { const k = l.d + "\u0000" + l.t; byAct.set(k, (byAct.get(k) || 0) + stepSec); } });
   const acts = [...byAct.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12);
 
+  // каждая потеря отдельно, по порядку: соседние кадры с одним и тем же действием — одна потеря
+  const losses = [];
+  m.labels.forEach((l, i) => {
+    if (l?.t !== "waste") return;
+    const last = losses[losses.length - 1];
+    if (last && last.i === i - 1 && last.d === l.d) { last.end = m.times[i] + stepSec; last.i = i; }
+    else losses.push({ d: l.d, start: m.times[i], end: m.times[i] + stepSec, i });
+  });
+  const tf = (s) => (stepSec < 1 ? preciseTime(s) : mmssPlain(s));
+  const rng = (r) => `${tf(r.start)} – ${tf(r.end)}`;
+  const sec1 = (s) => (Math.round(s * 10) / 10).toString().replace(".", ",");
+
   const buildDoc = (title) => {
     const now = new Date().toISOString();
     const actions = [];
@@ -238,10 +258,17 @@ function renderFinish(ctx, job, box) {
         ${acts.map(([k, s]) => { const [d, x] = k.split("\u0000"); return `<tr><td>${esc(d)}</td><td><span class="pill"><i style="background:${x === "value" ? "var(--value)" : "var(--waste)"}"></i>${typeName(x)}</span></td><td class="num">${(Math.round(s * 10) / 10).toString().replace(".", ",")} ${t("с")}</td></tr>`; }).join("")}
       </tbody></table>
 
+      <h3 style="margin-top:18px">${t("Все потери по порядку")} (${losses.length})</h3>
+      ${losses.length ? `<div class="scroll"><table class="loss-list">
+        <thead><tr><th>${t("Когда")}</th><th>${t("Что происходило")}</th><th class="num">${t("Длится, с")}</th><th></th></tr></thead>
+        <tbody>${losses.map((s, i) => `<tr><td class="when">${rng(s)}</td><td>${esc(s.d)}</td><td class="num">${sec1(s.end - s.start)}</td>
+          <td><button class="pill-btn" data-lp="${i}">＋ ${t("В проблемы")}</button></td></tr>`).join("")}</tbody></table></div>`
+        : `<div class="muted">${t("Потерь в разметке нет.")}</div>`}
+
       <h3 style="margin-top:18px">${t("Проблемы и предложения")} <span class="sub">${t("необязательно")}</span></h3>
       <div id="pbList">${m.problems.map((p, i) => `
         <div class="problem"><div class="head"><strong>${esc(p.title)}</strong><span class="sec-lost">${p.seconds} ${t("с")}</span></div>
-          <span class="pill">${esc(CATEGORIES[p.category] || p.category)}</span><p>${esc(p.note)}</p>
+          <span class="pill">${esc(CATEGORIES[p.category] || p.category)}${(p.ranges || []).length ? " · " + p.ranges.map(rng).join(", ") : ""}</span><p>${esc(p.note)}</p>
           <button class="pill-btn danger" data-del="${i}">${t("Убрать")}</button></div>`).join("") || `<div class="muted" style="margin-bottom:10px">${t("Пока нет. Добавьте, что заметили, — или оставьте пустым и попросите Claude в чате найти проблемы по готовому хронометражу.")}</div>`}
       </div>
       <div class="pb-form">
@@ -250,6 +277,11 @@ function renderFinish(ctx, job, box) {
           <label class="field"><span>${t("Вид потерь")}</span><select id="pbCat">${Object.entries(CATEGORIES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
           <label class="field"><span>${t("Теряется, сек")}</span><input id="pbSec" type="number" min="0" step="1" value="0"></label>
         </div>
+        <div class="field-row">
+          <label class="field"><span>${t("С какой секунды")}</span><input id="pbFrom" maxlength="12" placeholder="0:20" inputmode="decimal"></label>
+          <label class="field"><span>${t("По какую секунду")}</span><input id="pbTo" maxlength="12" placeholder="0:22" inputmode="decimal"></label>
+        </div>
+        <p class="error" id="pbErr"></p>
         <label class="field"><span>${t("Что предлагаем")}</span><input id="pbNote" maxlength="600" placeholder="${esc(t("Например: Поставить ящики на стеллаж рядом с весами"))}"></label>
         <button class="btn-outline" id="pbAdd">＋ ${t("Добавить проблему")}</button>
       </div>
@@ -262,13 +294,32 @@ function renderFinish(ctx, job, box) {
     </div>`;
 
   host.querySelectorAll("[data-del]").forEach((b) => b.onclick = () => { m.problems.splice(+b.dataset.del, 1); saveDraft(); renderFinish(ctx, job, box); });
+  // «＋ В проблемы» у потери: подставить её время и описание в форму
+  host.querySelectorAll("[data-lp]").forEach((b) => b.onclick = () => {
+    const s = losses[+b.dataset.lp];
+    host.querySelector("#pbFrom").value = tf(s.start);
+    host.querySelector("#pbTo").value = tf(s.end);
+    host.querySelector("#pbSec").value = Math.max(1, Math.round(s.end - s.start));
+    const ti = host.querySelector("#pbTitle");
+    if (!ti.value.trim()) ti.value = s.d;
+    ti.scrollIntoView({ behavior: "smooth", block: "center" }); ti.focus({ preventScroll: true });
+  });
   host.querySelector("#pbAdd").onclick = () => {
+    const err = host.querySelector("#pbErr");
     const title = host.querySelector("#pbTitle").value.trim();
     if (!title) { host.querySelector("#pbTitle").focus(); return; }
+    const fromTxt = host.querySelector("#pbFrom").value.trim(), toTxt = host.querySelector("#pbTo").value.trim();
+    const from = parseTime(fromTxt), to = toTxt ? parseTime(toTxt) : from + stepSec;
+    let ranges = [];
+    if (fromTxt) {
+      if (from == null || to == null || to <= from) { err.textContent = t("Время укажите так: 0:20 или 1:05.5. «По» должно быть позже «с»."); return; }
+      ranges = [{ start: Math.round(from * 100) / 100, end: Math.round(to * 100) / 100 }];
+    }
+    const typed = Math.max(0, Math.round(Number(host.querySelector("#pbSec").value) || 0));
     m.problems.push({
       id: crypto.randomUUID(), title: title.slice(0, 200), category: host.querySelector("#pbCat").value,
-      seconds: Math.max(0, Math.round(Number(host.querySelector("#pbSec").value) || 0)),
-      note: host.querySelector("#pbNote").value.trim().slice(0, 600), ranges: [],
+      seconds: typed || (ranges.length ? Math.max(1, Math.round(ranges[0].end - ranges[0].start)) : 0),
+      note: host.querySelector("#pbNote").value.trim().slice(0, 600), ranges,
     });
     saveDraft(); renderFinish(ctx, job, box);
   };

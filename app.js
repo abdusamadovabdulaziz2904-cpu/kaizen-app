@@ -11,6 +11,7 @@ import { renderOps } from "./ops.js";
 import { myDocs, own, accessOf, claimLegacy } from "./data.js";
 import { renderMembers } from "./members.js";
 import { renderStages } from "./stages.js";
+import { PLAN_KIND, renderPlanEditor } from "./plan.js";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -46,14 +47,6 @@ const CATEGORY = {
   other: t("Другое"),
 };
 const catLabel = (c) => CATEGORY[c] || c || t("Другое");
-const PLAN_KIND = {
-  machine: { label: t("Оборудование"), color: "var(--value)" },
-  table: { label: t("Стол"), color: "var(--s3)" },
-  shelf: { label: t("Стеллаж"), color: "var(--s4)" },
-  wall: { label: t("Стена"), color: "var(--muted)" },
-  door: { label: t("Дверь"), color: "var(--s5)" },
-  other: { label: t("Другое"), color: "var(--s7)" },
-};
 const NONAME = t("Без названия");
 
 // ── Состояние ────────────────────────────────────────────────
@@ -139,6 +132,7 @@ async function loadData() {
 // ── Вкладки ──────────────────────────────────────────────────
 function setTab(tab) {
   state.tab = tab;
+  state.editD = null; // ушли со страницы — редактор планировки закрываем (несохранённое сохранится само)
   document.querySelectorAll(".nav button[data-tab]").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
   document.body.classList.remove("menu-open");
   render();
@@ -204,6 +198,11 @@ function renderAnalyses() {
   const wasteSec = typeSec(a, "waste");
   const problems = a.problems?.items || [];
   const segs = segmentsOf(actions, step).filter((s) => matchQ(s.d));
+  // каждая потеря отдельно, даже на 1 секунду: с какой по какую секунду
+  const losses = segmentsOf(actions, step).filter((s) => s.t === "waste");
+  const lossSec = losses.reduce((n, s) => n + (s.end - s.start), 0);
+  const tf = (s) => (step < 1 ? preciseTime(s) : mmss(s));
+  const rangeTxt = (r) => `${tf(r.start)} – ${tf(r.end)}`;
 
   v.innerHTML = `
   <div class="layout">
@@ -233,6 +232,17 @@ function renderAnalyses() {
       </div>
 
       <div class="card">
+        <h3>${t("Все потери по порядку")} (${losses.length}) <span class="sub">${t("всего {s} с", { s: dur(lossSec) })}</span></h3>
+        ${losses.length ? `<div class="scroll"><table class="loss-list">
+          <thead><tr><th>${t("Когда")}</th><th>${t("Что происходило")}</th><th class="num">${t("Длится, с")}</th></tr></thead>
+          <tbody>${losses.map((s, i) => `
+            <tr data-loss="${i}" tabindex="0"><td class="when">${rangeTxt(s)}</td><td>${esc(s.d)}</td><td class="num">${dur(s.end - s.start)}</td></tr>`).join("")}
+          </tbody></table></div>
+          <p class="sub">${t("Нажмите на строку — это место подсветится на шкале.")}</p>`
+          : `<div class="muted">${t("Потерь в разметке нет.")}</div>`}
+      </div>
+
+      <div class="card">
         <h3>${t("Проблемы и кайдзен-предложения")}</h3>
         ${problems.length ? problems.map((p, i) => `
           <div class="problem" data-pi="${i}">
@@ -240,7 +250,7 @@ function renderAnalyses() {
               <strong>${esc(p.title)}</strong>
               <span class="sec-lost">${p.seconds ?? "—"} ${S()}</span>
             </div>
-            <span class="pill">${esc(catLabel(p.category))} · ${(p.ranges || []).map((r) => `${mmss(r.start)}–${mmss(r.end)}`).join(", ")}</span>
+            <span class="pill">${esc(catLabel(p.category))}${(p.ranges || []).length ? " · " + p.ranges.map(rangeTxt).join(", ") : ""}</span>
             <p>${esc(p.note)}</p>
           </div>`).join("") : `<div class="muted">${t("Проблемы не найдены.")}</div>`}
       </div>
@@ -275,11 +285,21 @@ function renderAnalyses() {
 
   // подсветка интервалов проблемы на шкале
   const hl = svg.querySelector(".hl-group");
+  const mark = (rs) => { hl.innerHTML = rs.map((r) =>
+    `<rect class="hl" x="${r.start}" y="1" width="${Math.max(step, r.end - r.start, total / 300)}" height="38" rx="1" vector-effect="non-scaling-stroke"/>`).join(""); };
+  v.querySelectorAll("[data-loss]").forEach((row) => {
+    const pick = () => {
+      v.querySelectorAll("[data-loss].on").forEach((x) => x.classList.remove("on"));
+      row.classList.add("on");
+      mark([losses[+row.dataset.loss]]);
+      svg.scrollIntoView({ behavior: "smooth", block: "center" });
+    };
+    row.onclick = pick;
+    row.onkeydown = (e) => { if (e.key === "Enter") pick(); };
+  });
   v.querySelectorAll(".problem").forEach((el) => {
     el.onmouseenter = () => {
-      const p = problems[+el.dataset.pi];
-      hl.innerHTML = (p.ranges || []).map((r) =>
-        `<rect class="hl" x="${r.start}" y="1" width="${Math.max(1, r.end - r.start)}" height="38" rx="1" vector-effect="non-scaling-stroke"/>`).join("");
+      mark(problems[+el.dataset.pi].ranges || []);
     };
     el.onmouseleave = () => { hl.innerHTML = ""; };
   });
@@ -293,9 +313,34 @@ function timelineSvg(actions, total, step = 1) {
 }
 
 // ── Диаграммы ────────────────────────────────────────────────
+// открыть редактор планировки: id существующей или "new"
+function editDiagram(id) {
+  state.editD = id;
+  const d = id === "new" ? null : state.diagrams.find((x) => x.id === id) || null;
+  renderPlanEditor({
+    view: $("view"), db, esc, diagram: d,
+    onDone: async (savedId) => {
+      state.editD = null;
+      try {
+        const s = await myDocs(db, "diagrams");
+        state.diagrams = s.docs.map((x) => ({ id: x.id, ...x.data() }))
+          .sort((p, q) => String(q.created_at).localeCompare(String(p.created_at)));
+      } catch { /* покажем то, что уже загружено */ }
+      state.selD = savedId && state.diagrams.some((x) => x.id === savedId) ? savedId : state.diagrams[0]?.id ?? null;
+      render(); scrollTo({ top: 0 });
+    },
+  });
+}
+
 function renderDiagrams() {
   const v = $("view");
-  if (!state.diagrams.length) { v.innerHTML = `<div class="empty">${t("Диаграмм пока нет.")}</div>`; return; }
+  if (state.editD) return editDiagram(state.editD);
+  if (!state.diagrams.length) {
+    v.innerHTML = `<div class="box empty">${t("Планировок пока нет. Нарисуйте помещение и расставьте в нём предметы.")}
+      <div style="margin-top:12px"><button class="btn-primary" id="newPlan">＋ ${t("Новая планировка")}</button></div></div>`;
+    $("newPlan").onclick = () => editDiagram("new");
+    return;
+  }
   const d = state.diagrams.find((x) => x.id === state.selD) || state.diagrams[0];
   const plan = d.plan || {};
   const items = plan.items || [];
@@ -309,14 +354,14 @@ function renderDiagrams() {
 
   v.innerHTML = `
   <div class="layout">
-    <div class="list">${state.diagrams.map((x) => `
+    <div class="list"><button class="new-plan" id="newPlan">＋ ${t("Новая планировка")}</button>${state.diagrams.map((x) => `
       <button data-id="${esc(x.id)}" class="${x.id === d.id ? "active" : ""}">
         <span class="title">${esc(x.title || NONAME)}</span>
         <span class="sub">${fmtDate(x.created_at)} · ${t("объектов: {n}", { n: (x.plan?.items || []).length })} · ${t("точек: {n}", { n: (x.points || []).length })}</span>
       </button>`).join("")}
     </div>
     <div>
-      <h2>${esc(d.title || NONAME)}</h2>
+      <h2 class="h-with-btn">${esc(d.title || NONAME)} <button class="btn-outline" id="editPlan">✎ ${t("Изменить план")}</button></h2>
       ${d.kind === "photo" ? `<p class="sub">${t("Маршрут отмечался на фотографии, а сами фото хранились у старой программы и не сохранились. Точки показаны в относительных координатах.")}</p>` : ""}
       <div class="stats">
         <div class="stat"><div class="label">${t("Помещение")}</div><div class="num">${W}×${H} <small>${M}</small></div></div>
@@ -337,7 +382,9 @@ function renderDiagrams() {
     </div>
   </div>`;
 
-  v.querySelectorAll(".list button").forEach((b) => b.onclick = () => { state.selD = b.dataset.id; render(); });
+  v.querySelectorAll(".list button[data-id]").forEach((b) => b.onclick = () => { state.selD = b.dataset.id; render(); });
+  $("newPlan").onclick = () => editDiagram("new");
+  $("editPlan").onclick = () => editDiagram(d.id);
   v.querySelectorAll(".plan [data-tip]").forEach((el) => {
     el.addEventListener("mousemove", (ev) => showTip(el.dataset.tip, ev));
     el.addEventListener("mouseleave", hideTip);
@@ -393,10 +440,12 @@ function renderKaizen() {
     <div class="card">
       <h3>${t("Список предложений")}</h3>
       <table>
-        <thead><tr><th>${t("Проблема")}</th><th>${t("Вид потерь")}</th><th class="num">${t("Потеря, с")}</th><th>${t("Анализ")}</th></tr></thead>
+        <thead><tr><th>${t("Проблема")}</th><th>${t("Вид потерь")}</th><th>${t("Когда")}</th><th class="num">${t("Потеря, с")}</th><th>${t("Анализ")}</th></tr></thead>
         <tbody>${all.map((p) => `
           <tr><td><strong>${esc(p.title)}</strong><div class="sub">${esc(p.note)}</div></td>
-          <td>${esc(catLabel(p.category))}</td><td class="num">${p.seconds ?? "—"}</td>
+          <td>${esc(catLabel(p.category))}</td>
+          <td class="when">${(p.ranges || []).map((r) => `${mmss(r.start)} – ${mmss(r.end)}`).join("<br>") || "—"}</td>
+          <td class="num">${p.seconds ?? "—"}</td>
           <td><a href="#" data-a="${esc(p.analysis.id)}">${esc(p.analysis.title || "—")}</a></td></tr>`).join("")}
         </tbody>
       </table>
