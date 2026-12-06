@@ -1,7 +1,7 @@
 // Редактор планировки: помещение в метрах на сетке, стены, двери, окна и предметы.
 // Предметы перетаскиваются мышью или пальцем, размер меняется за угол. Сохраняется само.
 // Запись — та же, что у старых планировок: diagrams/{id} { title, plan: { widthM, heightM, items }, points }.
-import { collection, doc, setDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { collection, doc, setDoc, getDoc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { uid } from "./data.js";
 import { t } from "./i18n.js";
 
@@ -41,7 +41,8 @@ let ed = null; // открытая планировка
 // (нет связи, выключили компьютер, закрыли вкладку), копия остаётся и при следующем входе отправляется сама.
 const draftPrefix = () => "kaizen.planDraft." + uid() + ".";
 function writeDraft(e) {
-  try { localStorage.setItem(draftPrefix() + e.id, JSON.stringify({ data: buildData(e), ts: Date.now() })); }
+  // isNew — планировки ещё нет в базе; без этой отметки при досылке не отличить «новую» от «удалённой на другом устройстве»
+  try { localStorage.setItem(draftPrefix() + e.id, JSON.stringify({ data: buildData(e), ts: Date.now(), isNew: !!e.isNew })); }
   catch { /* память браузера переполнена или запрещена — остаётся запись в базу */ }
 }
 function readDraft(id) {
@@ -61,19 +62,38 @@ function draftIds() {
   catch { /* нет хранилища */ }
   return out;
 }
-// при входе в программу: отправить в базу всё, что не успело уйти в прошлый раз
+// Что делать с копией на компьютере, глядя на базу. Чистая функция — её проверяют тесты.
+//   server: null — записи в базе нет (или она чужая), иначе { updated_at }
+//   "send" — копия самая свежая, отправить; "drop" — в базе уже новее или план удалён, копию выбросить
+export function draftAction(draft, server) {
+  if (!draft?.data) return "drop";
+  if (!server) return draft.isNew ? "send" : "drop"; // нет в базе: новый план — создать; был в базе — значит, удалили
+  return String(draft.data.updated_at || "") > String(server.updated_at || "") ? "send" : "drop";
+}
+const within = (p, ms) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error("timeout"), { code: "timeout" })), ms))]);
+
+// при входе в программу: отправить в базу то, что не успело уйти в прошлый раз, —
+// но только если в базе нет версии новее (правили на другом устройстве) и план не удалён
 export async function syncPlanDrafts(db) {
   if (!uid()) return 0;
   let sent = 0;
   for (const id of draftIds()) {
     if (ed && ed.id === id) continue; // эту планировку сейчас редактируют — она сохранится сама
     const d = readDraft(id);
-    if (!d?.data) { removePlanDraft(id); continue; }
-    // без связи Firestore не отвечает — не держим вход в программу дольше 5 с, копия остаётся до следующего раза
+    let server;
     try {
-      const ok = await Promise.race([setDoc(doc(db, "diagrams", id), { ...d.data, owner: uid() }).then(() => true), new Promise((res) => setTimeout(() => res(false), 5000))]);
-      if (ok) { removePlanDraft(id); sent++; }
-    } catch { /* запись отклонена — копия остаётся, попробуем в следующий раз */ }
+      const s = await within(getDoc(doc(db, "diagrams", id)), 5000);
+      server = s.exists() ? s.data() : null;
+    } catch (e) {
+      // несуществующую запись правила базы не дают даже прочитать — это значит «нет в базе»;
+      // любая другая ошибка (нет связи, долго) — копию не трогаем, попробуем в следующий раз
+      if (e.code === "permission-denied") server = null; else continue;
+    }
+    if (draftAction(d, server) === "drop") { removePlanDraft(id); continue; }
+    try {
+      await within(setDoc(doc(db, "diagrams", id), { ...d.data, owner: uid() }), 5000);
+      removePlanDraft(id); sent++;
+    } catch { /* нет связи или запись отклонена — копия остаётся до следующего раза */ }
   }
   return sent;
 }
