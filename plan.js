@@ -127,6 +127,7 @@ export function renderPlanEditor({ view, db, esc, diagram, onDone }) {
     created: src.created_at || now,
     sel: null, timer: null, saving: false, dirty: false, confirmDel: false, drag: null,
   };
+  ed.hist = { undo: [], redo: [], last: snapState(), group: null, gt: 0 };
   draw();
   if (restored) { note(t("Восстановлены изменения, которые не успели сохраниться."), true); schedule(true); }
 }
@@ -139,6 +140,8 @@ function draw() {
         <input class="pe-title" id="peTitle" maxlength="120" value="${esc(ed.title)}" placeholder="${esc(t("Название планировки, например: Цех заготовки"))}">
         <div class="pe-head-r">
           <span class="sub" id="peMsg"></span>
+          <button class="pill-btn" id="peUndo" title="Ctrl+Z">↶ ${t("Отменить")}</button>
+          <button class="pill-btn" id="peRedo" title="Ctrl+Y">↷ ${t("Вернуть")}</button>
           <button class="btn-primary" id="peDone">${t("Готово")}</button>
         </div>
       </div>
@@ -160,6 +163,7 @@ function draw() {
   drawSide();
   bind();
   note(ed.msg || "");
+  undoButtons();
 }
 
 function drawSvg() {
@@ -225,7 +229,7 @@ function drawSide() {
     if (f === "label") it.label = el.value.slice(0, 60);
     else if (f === "w" || f === "h") it[f] = r2(Math.max(MIN, num(el.value, it[f])));
     else it[f] = r2(num(el.value, it[f]));
-    fit(it); drawSvg(); schedule();
+    fit(it); drawSvg(); schedule(false, "f:" + f + ":" + it.id);
   }));
   side.querySelector("#peRot").onclick = () => { const cx = it.x + it.w / 2, cy = it.y + it.h / 2; [it.w, it.h] = [it.h, it.w]; it.x = snap(cx - it.w / 2); it.y = snap(cy - it.h / 2); fit(it); drawSvg(); drawSide(); schedule(); };
   side.querySelector("#peDup").onclick = () => add({ ...it, id: newId(), x: it.x + 0.3, y: it.y + 0.3 });
@@ -251,7 +255,9 @@ function remove(id) {
 
 function bind() {
   const { view } = ed;
-  view.querySelector("#peTitle").addEventListener("input", (e) => { ed.title = e.target.value.slice(0, 120); schedule(); });
+  view.querySelector("#peTitle").addEventListener("input", (e) => { ed.title = e.target.value.slice(0, 120); schedule(false, "title"); });
+  view.querySelector("#peUndo").onclick = () => undo();
+  view.querySelector("#peRedo").onclick = () => redo();
   const room = (key, el) => el.addEventListener("change", () => {
     ed[key] = clampN(Math.round(num(el.value, ed[key]) * 2) / 2, 1, 200); el.value = ed[key];
     ed.items.forEach(fit); drawSvg(); drawSide(); schedule();
@@ -307,15 +313,61 @@ function bind() {
   svg.addEventListener("pointercancel", end);
 }
 
-// клавиши: стрелки двигают выбранный предмет, Delete убирает
+// ── отменить / вернуть ──────────────────────────────────────
+// В истории — снимки плана (название, размер, предметы). Подряд идущий ввод в одно поле
+// (буквы названия, цифры размера, нажатия стрелок) отменяется одним шагом.
+const HIST_MAX = 100, HIST_GROUP_MS = 1500;
+function snapState() { return JSON.stringify({ title: ed.title, W: ed.W, H: ed.H, items: ed.items }); }
+function record(group) {
+  const h = ed.hist, cur = snapState();
+  if (cur === h.last) return;
+  const n = Date.now();
+  if (!(group && group === h.group && n - h.gt < HIST_GROUP_MS)) {
+    h.undo.push(h.last); if (h.undo.length > HIST_MAX) h.undo.shift();
+  }
+  h.redo = []; h.last = cur; h.group = group; h.gt = n;
+  undoButtons();
+}
+function undoButtons() {
+  const u = ed?.view.querySelector("#peUndo"), r = ed?.view.querySelector("#peRedo");
+  if (u) u.disabled = !ed.hist.undo.length;
+  if (r) r.disabled = !ed.hist.redo.length;
+}
+function applyState(s) {
+  const o = JSON.parse(s);
+  ed.title = o.title; ed.W = o.W; ed.H = o.H; ed.items = o.items;
+  ed.hist.last = s; ed.hist.group = null;
+  if (!ed.items.some((x) => x.id === ed.sel)) ed.sel = null;
+  const v = ed.view;
+  v.querySelector("#peTitle").value = ed.title; v.querySelector("#peW").value = ed.W; v.querySelector("#peH").value = ed.H;
+  drawSvg(); drawSide(); undoButtons();
+  schedule(); // сохранить отменённое состояние (в историю не попадает: снимок совпадает с last)
+}
+function undo() {
+  const h = ed?.hist; if (!h?.undo.length || ed.drag) return;
+  h.redo.push(snapState()); applyState(h.undo.pop());
+}
+function redo() {
+  const h = ed?.hist; if (!h?.redo.length || ed.drag) return;
+  h.undo.push(snapState()); applyState(h.redo.pop());
+}
+
+// клавиши: Ctrl+Z / Ctrl+Y — отменить / вернуть; стрелки двигают выбранный предмет, Delete убирает
 document.addEventListener("keydown", (e) => {
-  if (!ed || !ed.sel || !document.body.contains(ed.view.querySelector("#peSvg"))) return;
+  if (!ed || !document.body.contains(ed.view.querySelector("#peSvg"))) return;
   const tag = (e.target.tagName || "").toLowerCase();
-  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  if (tag === "input" || tag === "textarea" || tag === "select") return; // в поле ввода — обычная отмена браузера
+  if (e.ctrlKey || e.metaKey) {
+    // e.code, а не e.key: на русской раскладке клавиша Z даёт «я»
+    if (e.code === "KeyZ" && !e.shiftKey) { e.preventDefault(); undo(); }
+    else if (e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey)) { e.preventDefault(); redo(); }
+    return;
+  }
+  if (!ed.sel) return;
   const it = ed.items.find((x) => x.id === ed.sel); if (!it) return;
   const step = e.shiftKey ? 0.5 : SNAP;
   const mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
-  if (mv) { e.preventDefault(); it.x = r2(it.x + mv[0]); it.y = r2(it.y + mv[1]); fit(it); drawSvg(); drawSide(); schedule(); }
+  if (mv) { e.preventDefault(); it.x = r2(it.x + mv[0]); it.y = r2(it.y + mv[1]); fit(it); drawSvg(); drawSide(); schedule(false, "k:" + it.id); }
   else if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); remove(it.id); }
 });
 
@@ -327,7 +379,9 @@ function note(text, ok = false) {
   m.textContent = text; m.className = ok ? "sub ok-msg" : text ? "error" : "sub";
 }
 // keepMsg — не стирать сообщение (например, «восстановлены изменения»)
-function schedule(keepMsg = false) {
+// group — подряд идущие правки одного поля склеиваются в один шаг «Отменить»
+function schedule(keepMsg = false, group = null) {
+  record(group);
   ed.dirty = true; ed.confirmDel = false; ed.ver = (ed.ver || 0) + 1;
   writeDraft(ed); // копия на компьютере — сразу, без паузы
   clearTimeout(ed.timer);

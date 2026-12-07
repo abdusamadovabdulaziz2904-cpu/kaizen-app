@@ -544,7 +544,8 @@ kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid currentC
 .pe-title { flex: 1 1 320px; font: inherit; font-size: 24px; font-weight: 800; color: var(--ink); background: transparent; border: 1.5px solid transparent; border-radius: 10px; padding: 2px 8px; margin-left: -8px; }
 .pe-title:hover { border-color: var(--line); }
 .pe-title:focus { outline: none; border-color: var(--g-500); background: var(--card); }
-.pe-head-r { display: flex; align-items: center; gap: 12px; }
+.pe-head-r { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pe-head-r .pill-btn:disabled { opacity: .4; cursor: default; }
 .pe-room { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .pe-room .field { width: 120px; margin-bottom: 0; }
 .pe-room .sub { padding-bottom: 10px; }

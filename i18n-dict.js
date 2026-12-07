@@ -364,6 +364,8 @@ export default {
   "t такта": ["t такт", "t takt", "t takt"],
   "Видео или источник": ["Бейне немесе дереккөз", "Video or source", "Video yoki manba"],
   "Готово": ["Дайын", "Done", "Tayyor"],
+  "Отменить": ["Болдырмау", "Undo", "Bekor qilish"],
+  "Вернуть": ["Қайтару", "Redo", "Qaytarish"],
   "Добавить этап справа": ["Оң жаққа кезең қосу", "Add a stage on the right", "Oʻngga bosqich qoʻshish"],
   "Из чего состоит всё время процесса": ["Процестің бүкіл уақыты неден тұрады", "What the whole process time is made of", "Jarayonning butun vaqti nimadan iborat"],
   "Исполнители": ["Орындаушылар", "Workers", "Ijrochilar"],
