@@ -546,6 +546,7 @@ kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid currentC
 .pe-title:focus { outline: none; border-color: var(--g-500); background: var(--card); }
 .pe-head-r { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .pe-head-r .pill-btn:disabled { opacity: .4; cursor: default; }
+.pe-busy { pointer-events: none; opacity: .6; }
 .pe-room { display: flex; align-items: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .pe-room .field { width: 120px; margin-bottom: 0; }
 .pe-room .sub { padding-bottom: 10px; }

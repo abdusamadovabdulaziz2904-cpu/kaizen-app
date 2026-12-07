@@ -41,6 +41,7 @@ let ed = null; // открытая планировка
 // (нет связи, выключили компьютер, закрыли вкладку), копия остаётся и при следующем входе отправляется сама.
 const draftPrefix = () => "kaizen.planDraft." + uid() + ".";
 function writeDraft(e) {
+  if (e.deleting) return; // планировку удаляют — копию не пишем, иначе она «воскреснет»
   // isNew — планировки ещё нет в базе; без этой отметки при досылке не отличить «новую» от «удалённой на другом устройстве»
   try { localStorage.setItem(draftPrefix() + e.id, JSON.stringify({ data: buildData(e), ts: Date.now(), isNew: !!e.isNew })); }
   catch { /* память браузера переполнена или запрещена — остаётся запись в базу */ }
@@ -276,11 +277,18 @@ function bind() {
     if (!ed.confirmDel) { ed.confirmDel = true; e.currentTarget.textContent = t("Точно удалить? Нажмите ещё раз"); return; }
     clearTimeout(ed.timer); ed.timer = null;
     const e2 = ed;
+    // пока база отвечает (без связи — до 8 с), правки не принимаются и ничего не сохраняется
+    e2.deleting = true; e2.view.querySelector(".pe").classList.add("pe-busy");
+    note(t("Удаляю…"), true);
     try {
       await deleteDiagram(e2.db, e2.id);
       e2.dirty = false; if (ed === e2) ed = null; // закрыть, чтобы ничего не досохранилось после удаления
       e2.onDone(null, true);
-    } catch (err) { note(t("Не удалось удалить:") + " " + (err.code || err.message)); }
+    } catch (err) {
+      e2.deleting = false; e2.confirmDel = false; e2.view.querySelector(".pe")?.classList.remove("pe-busy");
+      const b = e2.view.querySelector("#peDel"); if (b) b.textContent = t("Удалить планировку");
+      note(t("Не удалось удалить:") + " " + (err.code || err.message));
+    }
   };
 
   // перетаскивание: захватываем указатель на самом <svg>, он не пересоздаётся при перерисовке
@@ -344,17 +352,17 @@ function applyState(s) {
   schedule(); // сохранить отменённое состояние (в историю не попадает: снимок совпадает с last)
 }
 function undo() {
-  const h = ed?.hist; if (!h?.undo.length || ed.drag) return;
+  const h = ed?.hist; if (!h?.undo.length || ed.drag || ed.deleting) return;
   h.redo.push(snapState()); applyState(h.undo.pop());
 }
 function redo() {
-  const h = ed?.hist; if (!h?.redo.length || ed.drag) return;
+  const h = ed?.hist; if (!h?.redo.length || ed.drag || ed.deleting) return;
   h.undo.push(snapState()); applyState(h.redo.pop());
 }
 
 // клавиши: Ctrl+Z / Ctrl+Y — отменить / вернуть; стрелки двигают выбранный предмет, Delete убирает
 document.addEventListener("keydown", (e) => {
-  if (!ed || !document.body.contains(ed.view.querySelector("#peSvg"))) return;
+  if (!ed || ed.deleting || !document.body.contains(ed.view.querySelector("#peSvg"))) return;
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return; // в поле ввода — обычная отмена браузера
   if (e.ctrlKey || e.metaKey) {
@@ -381,7 +389,9 @@ function note(text, ok = false) {
 // keepMsg — не стирать сообщение (например, «восстановлены изменения»)
 // group — подряд идущие правки одного поля склеиваются в один шаг «Отменить»
 function schedule(keepMsg = false, group = null) {
+  if (ed.deleting) return;
   record(group);
+  if (ed.confirmDel) { const b = ed.view.querySelector("#peDel"); if (b) b.textContent = t("Удалить планировку"); }
   ed.dirty = true; ed.confirmDel = false; ed.ver = (ed.ver || 0) + 1;
   writeDraft(ed); // копия на компьютере — сразу, без паузы
   clearTimeout(ed.timer);
@@ -413,7 +423,7 @@ function buildData(e) {
 // и честно пишем, что план пока лежит только на этом компьютере.
 async function save() {
   const e = ed;
-  if (!e || !uid()) return;
+  if (!e || !uid() || e.deleting) return;
   const ver = e.ver || 0;
   const data = buildData(e);
   note(t("Сохраняю…"), true);

@@ -452,6 +452,7 @@ export default {
   "Длина, м": ["Ұзындығы, м", "Length, m", "Uzunligi, m"],
   "Клетка — 1 метр. Перетаскивайте предметы мышью или пальцем, размер — за уголок.": ["Бір шаршы — 1 метр. Заттарды тышқанмен немесе саусақпен сүйреңіз, өлшемі — бұрышынан.", "One square is 1 metre. Drag items with the mouse or a finger; resize by the corner.", "Bir katak — 1 metr. Buyumlarni sichqoncha yoki barmoq bilan suring, oʻlchamini — burchagidan."],
   "Удалить планировку": ["Жоспарды жою", "Delete layout", "Rejani oʻchirish"],
+  "Удаляю…": ["Жойылуда…", "Deleting…", "Oʻchirilmoqda…"],
   "Предметы": ["Заттар", "Items", "Buyumlar"],
   "Нажмите на предмет на плане, чтобы изменить его.": ["Өзгерту үшін жоспардағы затты басыңыз.", "Click an item on the layout to edit it.", "Oʻzgartirish uchun rejadagi buyumni bosing."],
   "Добавьте стены и предметы кнопками над планом.": ["Жоспардың үстіндегі батырмалармен қабырға мен заттарды қосыңыз.", "Add walls and items with the buttons above the layout.", "Reja ustidagi tugmalar bilan devor va buyumlarni qoʻshing."],
