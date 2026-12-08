@@ -11,6 +11,7 @@ import { renderOps } from "./ops.js";
 import { myDocs, own, accessOf, claimLegacy } from "./data.js";
 import { renderMembers } from "./members.js";
 import { renderStages } from "./stages.js";
+import { renderAgents } from "./agents.js";
 import { PLAN_KIND, renderPlanEditor, syncPlanDrafts, deleteDiagram } from "./plan.js";
 
 const fb = initializeApp(firebaseConfig);
@@ -154,6 +155,10 @@ function render() {
   else if (state.tab === "diagrams") renderDiagrams();
   else if (state.tab === "takt") renderTakt();
   else if (state.tab === "stages") renderStages({ view: $("view"), db, esc });
+  else if (state.tab === "agents") renderAgents({
+    view: $("view"), esc, fmtDate, analyses: state.analyses,
+    onOpen: (id) => { state.selA = id; setTab("analyses"); },
+  });
   else if (state.tab === "members") renderMembers({ view: $("view"), db, esc, me: auth.currentUser?.email || "" });
   else if (state.tab === "ops") renderOps({
     view: $("view"), db, esc, showTip, hideTip,
