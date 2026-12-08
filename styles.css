@@ -14,6 +14,7 @@
   --g-100: #e3f3ea;
   --value: #1c6b45;    /* полезная работа */
   --waste: #e8833a;    /* потери */
+  --support: #4a7fc1;  /* вспомогательная работа */
   --s3: #2e9a62;
   --s4: #d9a21b;
   --s5: #d9607f;
@@ -36,6 +37,7 @@
     --g-300: #5cb886;
     --value: #3fae74;
     --waste: #e0803a;
+    --support: #6a9be0;
     --hatch: repeating-linear-gradient(135deg, #3a423b 0 2px, transparent 2px 7px);
   }
 }
@@ -372,6 +374,7 @@ td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 }
 .frame-badge.value { background: var(--value); }
 .frame-badge.waste { background: var(--waste); }
+.frame-badge.support { background: var(--support); }
 .lb-strip { width: 100%; height: 18px; display: block; margin: 10px 0 6px; border-radius: 6px; cursor: pointer; background: var(--line); }
 .lb-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
@@ -379,11 +382,13 @@ td.num, th.num { text-align: right; white-space: nowrap; font-variant-numeric: t
 .chip { border: 1.5px solid var(--line); background: var(--card); border-radius: 999px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
 .chip.value { border-color: var(--value); color: var(--value); }
 .chip.waste { border-color: var(--waste); color: #b5591a; }
+.chip.support { border-color: var(--support); color: var(--support); }
 .chip:hover { background: var(--g-100); }
-.type-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; }
+.type-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
 .type-switch button { border: 1.5px solid var(--line); background: var(--card); border-radius: 14px; padding: 12px; font-weight: 700; }
 .type-switch button.on.value { background: var(--value); border-color: var(--value); color: #fff; }
 .type-switch button.on.waste { background: var(--waste); border-color: var(--waste); color: #fff; }
+.type-switch button.on.support { background: var(--support); border-color: var(--support); color: #fff; }
 .lb-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 kbd { font: 11px/1 ui-monospace, Consolas, monospace; border: 1px solid currentColor; border-radius: 5px; padding: 2px 5px; opacity: .75; margin-left: 4px; }
 .field input.need { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(208,59,59,.15); }

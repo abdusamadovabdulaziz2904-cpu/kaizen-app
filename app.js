@@ -33,6 +33,7 @@ const typeSec = (a, x) => (a.actions || []).filter((y) => y.t === x).length * (a
 // ── Справочники ──────────────────────────────────────────────
 const TYPE = {
   value: { label: t("Полезная работа"), color: "var(--value)" },
+  support: { label: t("Вспомогательная работа"), color: "var(--support)" },
   waste: { label: t("Потери"), color: "var(--waste)" },
 };
 const CATEGORY = {
@@ -198,6 +199,7 @@ function renderAnalyses() {
   const step = a.step_sec || 1;
   const valueSec = typeSec(a, "value");
   const wasteSec = typeSec(a, "waste");
+  const supportSec = typeSec(a, "support");
   const problems = a.problems?.items || [];
   const segs = segmentsOf(actions, step).filter((s) => matchQ(s.d));
   // каждая потеря отдельно, даже на 1 секунду: с какой по какую секунду
@@ -219,6 +221,7 @@ function renderAnalyses() {
       <div class="stats">
         <div class="stat"><div class="label">${t("Длительность")}</div><div class="num">${mmss(total)}</div></div>
         <div class="stat"><div class="label">${t("Полезная работа")}</div><div class="num">${pct(valueSec, total)}% <small>${mmss(valueSec)}</small></div></div>
+        ${supportSec ? `<div class="stat"><div class="label">${t("Вспомогательная работа")}</div><div class="num">${pct(supportSec, total)}% <small>${mmss(supportSec)}</small></div></div>` : ""}
         <div class="stat"><div class="label">${t("Потери")}</div><div class="num">${pct(wasteSec, total)}% <small>${mmss(wasteSec)}</small></div></div>
         <div class="stat"><div class="label">${t("Найдено проблем")}</div><div class="num">${problems.length}</div></div>
       </div>
@@ -227,6 +230,7 @@ function renderAnalyses() {
         <h3>${t("Хронометраж по секундам")}</h3>
         <div class="legend left">
           <span><i style="background:var(--value)"></i>${t("Полезная работа")}</span>
+          ${supportSec ? `<span><i style="background:var(--support)"></i>${t("Вспомогательная работа")}</span>` : ""}
           <span><i style="background:var(--waste)"></i>${t("Потери")}</span>
         </div>
         ${timelineSvg(actions, total, step)}
@@ -725,6 +729,7 @@ function renderOverview() {
   const totalSec = A.reduce((s, a) => s + (a.duration_sec || a.actions?.length || 0), 0);
   const valueSec = A.reduce((s, a) => s + typeSec(a, "value"), 0);
   const wasteSec = A.reduce((s, a) => s + typeSec(a, "waste"), 0);
+  const supportSec = A.reduce((s, a) => s + typeSec(a, "support"), 0);
   const plans = state.diagrams.filter((d) => d.plan?.items?.length);
   const routes = state.diagrams.filter((d) => d.points?.length);
   const latest = A[0];
@@ -812,7 +817,7 @@ function renderOverview() {
           <div class="center"><b>${pct(valueSec, totalSec)}%</b><span>${t("времени цикла")}</span></div></div>
         <div class="legend">
           <span><i style="background:var(--g-800)"></i>${t("Полезная работа")}</span>
-          <span><i class="hatch"></i>${t("Потери")}</span>
+          <span><i class="hatch"></i>${supportSec ? t("Вспомогательная работа и потери") : t("Потери")}</span>
         </div>
       </div>
 

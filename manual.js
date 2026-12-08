@@ -8,8 +8,10 @@ const CATEGORIES = {
   motion: t("Лишние движения"), transport: t("Транспортировка"), inventory: t("Запасы"), waiting: t("Ожидание"),
   defects: t("Брак"), overprocessing: t("Лишняя обработка"), overproduction: t("Перепроизводство"), skills: t("Неиспользованные навыки"), other: t("Другое"),
 };
-const VALUE = t("Полезная работа"), WASTE = t("Потери");
-const typeName = (x) => (x === "value" ? VALUE : WASTE);
+const VALUE = t("Полезная работа"), WASTE = t("Потери"), SUPPORT = t("Вспомогательная работа");
+const typeName = (x) => (x === "value" ? VALUE : x === "support" ? SUPPORT : WASTE);
+const typeKey = (x) => (["value", "support", "waste"].includes(x) ? x : "waste");
+const typeColor = (x) => (x === "value" ? "var(--value)" : x === "support" ? "var(--support)" : "var(--waste)");
 const defaultTitle = () => t("Разбор от {d}", { d: new Date().toLocaleDateString(locale) });
 const DRAFT_PREFIX = "kaizen.manualDraft.";
 // Firestore хранит не больше 1 МБ в одной записи. Размер считаем по JSON — он чуть больше,
@@ -95,6 +97,7 @@ export function mountManual(ctx, job, vid, box) {
       <div class="type-switch">
         <button id="lbValue" class="${m.brush.t === "value" ? "on value" : ""}">${VALUE} <kbd>1</kbd></button>
         <button id="lbWaste" class="${m.brush.t === "waste" ? "on waste" : ""}">${WASTE} <kbd>2</kbd></button>
+        <button id="lbSupport" class="${m.brush.t === "support" ? "on support" : ""}" title="${esc(t("Нужна для работы, но сам продукт не меняет: отмерить, подготовить, накрыть"))}">${SUPPORT} <kbd>3</kbd></button>
       </div>
 
       <div class="lb-actions">
@@ -116,13 +119,13 @@ export function mountManual(ctx, job, vid, box) {
 
   const drawStrip = () => {
     box.querySelector("#lbStrip").innerHTML = m.labels.map((l, i) =>
-      `<rect x="${i}" y="0" width="1.02" height="10" fill="${l ? (l.t === "value" ? "var(--value)" : "var(--waste)") : "var(--line)"}"/>`).join("")
+      `<rect x="${i}" y="0" width="1.02" height="10" fill="${l ? typeColor(l.t) : "var(--line)"}"/>`).join("")
       + `<rect x="${m.cur}" y="0" width="${Math.max(1, total / 300)}" height="10" fill="var(--ink)"/>`;
   };
   const drawChips = () => {
     const list = used();
     box.querySelector("#lbChips").innerHTML = list.map((u, i) =>
-      `<button class="chip ${u.t}" data-i="${i}" title="${typeName(u.t)}">${esc(u.d)}</button>`).join("");
+      `<button class="chip ${typeKey(u.t)}" data-i="${i}" title="${typeName(u.t)}">${esc(u.d)}</button>`).join("");
     box.querySelector("#lbList").innerHTML = list.map((u) => `<option value="${esc(u.d)}">`).join("");
     box.querySelectorAll("#lbChips .chip").forEach((b) => b.onclick = () => { setBrush(list[+b.dataset.i]); });
   };
@@ -131,13 +134,14 @@ export function mountManual(ctx, job, vid, box) {
     descEl.value = m.brush.d;
     box.querySelector("#lbValue").className = m.brush.t === "value" ? "on value" : "";
     box.querySelector("#lbWaste").className = m.brush.t === "waste" ? "on waste" : "";
+    box.querySelector("#lbSupport").className = m.brush.t === "support" ? "on support" : "";
   };
   const show = async () => {
     const i = m.cur, tm = m.times[i], l = m.labels[i];
     box.querySelector("#lbPos").textContent = t("Кадр {i} из {n} · {t}", { i: i + 1, n: total, t: preciseTime(tm) });
     box.querySelector("#lbCount").textContent = t("размечено {a} из {n}", { a: labeled(), n: total });
     const badge = box.querySelector("#lbBadge");
-    badge.className = "frame-badge " + (l ? l.t : "");
+    badge.className = "frame-badge " + (l ? typeKey(l.t) : "");
     badge.textContent = l ? `${typeName(l.t)}: ${l.d}` : t("Не размечен");
     drawStrip();
     const my = ++seekToken;
@@ -168,6 +172,7 @@ export function mountManual(ctx, job, vid, box) {
   box.querySelector("#lbNextUnl").onclick = () => { const i = m.labels.findIndex((l) => !l); if (i >= 0) go(i); };
   box.querySelector("#lbValue").onclick = () => setBrush({ t: "value" });
   box.querySelector("#lbWaste").onclick = () => setBrush({ t: "waste" });
+  box.querySelector("#lbSupport").onclick = () => setBrush({ t: "support" });
   box.querySelector("#lbMark").onclick = () => mark(1);
   box.querySelector("#lbMarkSec").onclick = () => mark(Math.max(1, Math.round(1 / stepSec)));
   box.querySelector("#lbStrip").addEventListener("click", (e) => {
@@ -194,6 +199,7 @@ export function mountManual(ctx, job, vid, box) {
     else if (e.key === "ArrowLeft") { e.preventDefault(); go(m.cur - (e.shiftKey ? Math.round(1 / stepSec) : 1)); }
     else if (e.key === "1") setBrush({ t: "value" });
     else if (e.key === "2") setBrush({ t: "waste" });
+    else if (e.key === "3") setBrush({ t: "support" });
   };
   document.addEventListener("keydown", window.__kaizenKeys);
 
@@ -210,6 +216,8 @@ function renderFinish(ctx, job, box) {
   const done = m.labels.filter(Boolean).length;
   const valueSec = m.labels.filter((l) => l?.t === "value").length * stepSec;
   const wasteSec = m.labels.filter((l) => l?.t === "waste").length * stepSec;
+  const supportSec = m.labels.filter((l) => l?.t === "support").length * stepSec;
+  const markedSec = valueSec + wasteSec + supportSec || 1;
 
   // сводка по действиям: сколько секунд заняло каждое
   const byAct = new Map();
@@ -251,11 +259,12 @@ function renderFinish(ctx, job, box) {
       <h3>${t("Итоги разметки")}</h3>
       ${done < total ? `<div class="verdict bad">${t("Размечено {a} из {n} кадров. Неразмеченные кадры в разбор не попадут.", { a: done, n: total })}</div>` : `<div class="verdict ok">✓ ${t("Все {n} кадров размечены.", { n: total })}</div>`}
       <div class="stats" style="margin-top:12px">
-        <div class="stat"><div class="label">${VALUE}</div><div class="num">${Math.round((valueSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(valueSec)}</small></div></div>
-        <div class="stat"><div class="label">${WASTE}</div><div class="num">${Math.round((wasteSec / (valueSec + wasteSec || 1)) * 100)}% <small>${mmss(wasteSec)}</small></div></div>
+        <div class="stat"><div class="label">${VALUE}</div><div class="num">${Math.round((valueSec / markedSec) * 100)}% <small>${mmss(valueSec)}</small></div></div>
+        <div class="stat"><div class="label">${WASTE}</div><div class="num">${Math.round((wasteSec / markedSec) * 100)}% <small>${mmss(wasteSec)}</small></div></div>
+        ${supportSec ? `<div class="stat"><div class="label">${SUPPORT}</div><div class="num">${Math.round((supportSec / markedSec) * 100)}% <small>${mmss(supportSec)}</small></div></div>` : ""}
       </div>
       <table><thead><tr><th>${t("Действие")}</th><th>${t("Тип")}</th><th class="num">${t("Время")}</th></tr></thead><tbody>
-        ${acts.map(([k, s]) => { const [d, x] = k.split("\u0000"); return `<tr><td>${esc(d)}</td><td><span class="pill"><i style="background:${x === "value" ? "var(--value)" : "var(--waste)"}"></i>${typeName(x)}</span></td><td class="num">${(Math.round(s * 10) / 10).toString().replace(".", ",")} ${t("с")}</td></tr>`; }).join("")}
+        ${acts.map(([k, s]) => { const [d, x] = k.split("\u0000"); return `<tr><td>${esc(d)}</td><td><span class="pill"><i style="background:${typeColor(x)}"></i>${typeName(x)}</span></td><td class="num">${(Math.round(s * 10) / 10).toString().replace(".", ",")} ${t("с")}</td></tr>`; }).join("")}
       </tbody></table>
 
       <h3 style="margin-top:18px">${t("Все потери по порядку")} (${losses.length})</h3>
